@@ -43,7 +43,9 @@ export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, st
 
   // The teacher's chat: orders, goals, messages during a mission, and yes/no for approvals.
   app.post("/api/command", (req, res) => {
-    const text = String(req.body?.text ?? "").trim().slice(0, 500);
+    const text = String(req.body?.text ?? "")
+      .trim()
+      .slice(0, 500);
     if (!text) return res.status(400).json({ error: "empty command" });
     const answer = text.toLowerCase();
     if (hub.gate.pending && (YES.includes(answer) || NO.includes(answer))) {

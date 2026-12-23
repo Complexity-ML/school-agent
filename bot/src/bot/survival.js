@@ -8,13 +8,42 @@ const { goals } = pathfinderPkg;
 const TIERS = ["netherite", "diamond", "iron", "stone", "golden", "wooden"];
 const TOOL_FOR = { pickaxe: "pickaxe", axe: "axe", shovel: "shovel", hoe: "hoe" };
 const HOSTILE = new Set([
-  "zombie", "husk", "drowned", "skeleton", "stray", "spider", "cave_spider", "creeper",
-  "witch", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish",
+  "zombie",
+  "husk",
+  "drowned",
+  "skeleton",
+  "stray",
+  "spider",
+  "cave_spider",
+  "creeper",
+  "witch",
+  "slime",
+  "phantom",
+  "pillager",
+  "vindicator",
+  "zombie_villager",
+  "silverfish",
 ]);
 const FOODS = [
-  "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_salmon", "cooked_cod",
-  "bread", "baked_potato", "golden_carrot", "apple", "carrot", "melon_slice", "sweet_berries", "cookie",
-  "beef", "porkchop", "mutton", "chicken", "potato",
+  "cooked_beef",
+  "cooked_porkchop",
+  "cooked_mutton",
+  "cooked_chicken",
+  "cooked_salmon",
+  "cooked_cod",
+  "bread",
+  "baked_potato",
+  "golden_carrot",
+  "apple",
+  "carrot",
+  "melon_slice",
+  "sweet_berries",
+  "cookie",
+  "beef",
+  "porkchop",
+  "mutton",
+  "chicken",
+  "potato",
 ];
 
 const tier = (name) => {
@@ -33,7 +62,10 @@ export function toolKind(block) {
 export async function equipFor(bot, block) {
   if (bot.game?.gameMode === "creative") return null;
   const kind = toolKind(block);
-  const tools = bot.inventory.items().filter((i) => kind && i.name.endsWith(`_${kind}`)).sort((a, b) => tier(a.name) - tier(b.name));
+  const tools = bot.inventory
+    .items()
+    .filter((i) => kind && i.name.endsWith(`_${kind}`))
+    .sort((a, b) => tier(a.name) - tier(b.name));
   const best = tools.find((t) => block.canHarvest(t.type)) ?? tools[0];
   if (best) await bot.equip(best, "hand");
   if (!block.canHarvest(best?.type ?? null)) {
@@ -137,7 +169,10 @@ export function waitFor(emitter, event, check, timeoutMs = 2500) {
 }
 
 function countOf(bot, id) {
-  return bot.inventory.items().filter((i) => i.type === id).reduce((s, i) => s + i.count, 0);
+  return bot.inventory
+    .items()
+    .filter((i) => i.type === id)
+    .reduce((s, i) => s + i.count, 0);
 }
 
 // Ready signal from the server. The server handles packets in order, so its answer to
@@ -256,7 +291,12 @@ export async function placeWithRoom(bot, item) {
   let placed = await placeNearby(bot, item);
   if (placed) return placed;
   const feet = bot.entity.position.floored();
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
     const side = bot.blockAt(feet.offset(dx, 0, dz));
     const below = bot.blockAt(feet.offset(dx, -1, dz));
     if (!side || side.boundingBox !== "block" || !side.diggable || below?.boundingBox !== "block") continue;
@@ -265,7 +305,12 @@ export async function placeWithRoom(bot, item) {
     if (placed) return placed;
     break;
   }
-  for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) {
+  for (const [dx, dz] of [
+    [4, 0],
+    [-4, 0],
+    [0, 4],
+    [0, -4],
+  ]) {
     try {
       await bot.pathfinder.goto(new goals.GoalNear(feet.x + dx, feet.y, feet.z + dz, 1));
     } catch {

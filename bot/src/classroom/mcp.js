@@ -23,7 +23,11 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
 
   server.registerTool(
     "get_agent",
-    { title: "Get the agent", description: "The agent's cards (name, provider, model, instructions, tools, rules) and what can be chosen.", annotations: { readOnlyHint: true } },
+    {
+      title: "Get the agent",
+      description: "The agent's cards (name, provider, model, instructions, tools, rules) and what can be chosen.",
+      annotations: { readOnlyHint: true },
+    },
     async () => text(hub.describe()),
   );
 
@@ -31,7 +35,8 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "get_status",
     {
       title: "Live status",
-      description: "Is the agent running, on which order or goal, at which step, is an approval pending, and the live state of each tool card (running, ok, error, waiting, refused).",
+      description:
+        "Is the agent running, on which order or goal, at which step, is an approval pending, and the live state of each tool card (running, ok, error, waiting, refused).",
       annotations: { readOnlyHint: true },
     },
     async () => text(hub.status()),
@@ -79,7 +84,8 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "chat",
     {
       title: "Chat with the agent",
-      description: "Talk to the agent. mode act: it acts in the game now. mode program: it only chooses the tools (nothing happens in the game). Both return its answer and the tools it used or planned, in order ({ name, args }).",
+      description:
+        "Talk to the agent. mode act: it acts in the game now. mode program: it only chooses the tools (nothing happens in the game). Both return its answer and the tools it used or planned, in order ({ name, args }).",
       inputSchema: { text: z.string().min(1).max(500), mode: z.enum(["act", "program"]) },
     },
     async ({ text: message, mode }) => outcome(await hub.order(MCP_USER, message, { source: "mcp", plan: mode === "program" })),
@@ -89,7 +95,8 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "use_tool",
     {
       title: "Use one tool",
-      description: "Run one of the bot's tools directly (no model), with its arguments, and wait for the result. The tools and their arguments are those of get_agent's availableTools.",
+      description:
+        "Run one of the bot's tools directly (no model), with its arguments, and wait for the result. The tools and their arguments are those of get_agent's availableTools.",
       inputSchema: { tool: z.string().min(1).max(40), args: z.record(z.string(), z.unknown()).optional() },
     },
     async ({ tool, args }) => outcome(await hub.useTool(MCP_USER, tool, args ?? {})),
@@ -115,10 +122,8 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     async ({ goal }) => text(hub.startGoal(MCP_USER, goal, "mcp")),
   );
 
-  server.registerTool(
-    "stop",
-    { title: "Stop", description: "Stop the agent's current order or goal and stop moving." },
-    async () => text(hub.stop(stopMoving) ? "Stopped." : "Nothing was running."),
+  server.registerTool("stop", { title: "Stop", description: "Stop the agent's current order or goal and stop moving." }, async () =>
+    text(hub.stop(stopMoving) ? "Stopped." : "Nothing was running."),
   );
 
   server.registerTool(

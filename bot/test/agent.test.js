@@ -30,10 +30,7 @@ const toolCall = (id, name, args) => ({
 });
 
 test("runs a safe tool and returns the model's answer", async () => {
-  const client = scriptedClient([
-    toolCall("1", "come_to_player", { player: "Alice" }),
-    { role: "assistant", content: "On my way, Alice!" },
-  ]);
+  const client = scriptedClient([toolCall("1", "come_to_player", { player: "Alice" }), { role: "assistant", content: "On my way, Alice!" }]);
   const seen = [];
   const agent = new Agent({
     client,
@@ -49,10 +46,7 @@ test("runs a safe tool and returns the model's answer", async () => {
 
 test("with the approval card, a student's action waits for the teacher", async () => {
   const gate = new ApprovalGate({ teacher: "Teacher" });
-  const client = scriptedClient([
-    toolCall("1", "dig_block", { block: "oak_log", count: 2 }),
-    { role: "assistant", content: "Done." },
-  ]);
+  const client = scriptedClient([toolCall("1", "dig_block", { block: "oak_log", count: 2 }), { role: "assistant", content: "Done." }]);
   let dug = false;
   const asked = [];
   const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { dig_block: () => ((dug = true), "Broke 2 oak_log.") } });
@@ -68,10 +62,7 @@ test("with the approval card, a student's action waits for the teacher", async (
 
 test("a refused action is reported to the model, not executed", async () => {
   const gate = new ApprovalGate({ teacher: "Teacher" });
-  const client = scriptedClient([
-    toolCall("1", "place_block", { block: "dirt" }),
-    { role: "assistant", content: "The teacher said no." },
-  ]);
+  const client = scriptedClient([toolCall("1", "place_block", { block: "dirt" }), { role: "assistant", content: "The teacher said no." }]);
   let placed = false;
   const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { place_block: () => ((placed = true), "ok") } });
   const pending = agent.handle("Bob", "place dirt");
@@ -114,11 +105,10 @@ test("autonomous mode chains steps and ends with finish", async () => {
   });
   const result = await agent.handle("Teacher", "collect wood", { autonomous: true, onStep: (e) => steps.push(e) });
   assert.equal(result, "I collected 2 oak logs.");
-  assert.deepEqual(steps.filter((s) => s.kind !== "start").map((s) => s.kind + ":" + (s.name ?? s.text)), [
-    "think:First I look for trees.",
-    "tool:look_around",
-    "tool:dig_block",
-  ]);
+  assert.deepEqual(
+    steps.filter((s) => s.kind !== "start").map((s) => s.kind + ":" + (s.name ?? s.text)),
+    ["think:First I look for trees.", "tool:look_around", "tool:dig_block"],
+  );
   assert.ok(client.calls[0][0].content.includes("autonomous mode"));
 });
 
@@ -140,7 +130,11 @@ test("messages sent during a mission reach the model at the next step", async ()
   const queue = [];
   const steps = [];
   const agent = new Agent({ client, model: "m", executors: { look_around: () => (queue.push({ from: "Teacher", text: "take birch instead" }), "ok") } });
-  const result = await agent.handle("Alice", "get wood", { autonomous: true, inbox: () => queue.splice(0), onStep: (e) => e.kind !== "start" && steps.push(e.kind) });
+  const result = await agent.handle("Alice", "get wood", {
+    autonomous: true,
+    inbox: () => queue.splice(0),
+    onStep: (e) => e.kind !== "start" && steps.push(e.kind),
+  });
   assert.equal(result, "Switched to birch.");
   assert.ok(client.calls[1].some((m) => m.role === "user" && m.content.includes("take birch instead")));
   assert.deepEqual(steps, ["tool", "heard"]);
@@ -165,6 +159,9 @@ test("plan mode chooses tools without running them", async () => {
   });
   assert.equal(answer, "Program: mine 3 logs, then craft planks.");
   assert.deepEqual(ran, []);
-  assert.deepEqual(steps.map((s) => s[0]), ["dig_block", "craft_item"]);
+  assert.deepEqual(
+    steps.map((s) => s[0]),
+    ["dig_block", "craft_item"],
+  );
   assert.match(client.calls[0][0].content, /plan mode/);
 });

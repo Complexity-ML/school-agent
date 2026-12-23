@@ -25,7 +25,13 @@ test("normalize keeps only known tools and sane values", () => {
 
 test("the model only gets the tool cards, the instructions and the chosen model", async () => {
   const requests = [];
-  const config = normalize({ name: "Robo", model: "Qwen/Qwen3-30B-A3B-Instruct-2507", instructions: "Talk like a pirate.", tools: ["look_around"], creativity: 0.7 });
+  const config = normalize({
+    name: "Robo",
+    model: "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    instructions: "Talk like a pirate.",
+    tools: ["look_around"],
+    creativity: 0.7,
+  });
   const agent = new Agent({
     getConfig: () => config,
     getClient: () => fakeClient([{ role: "assistant", content: "Arr!" }], requests),
@@ -35,7 +41,10 @@ test("the model only gets the tool cards, the instructions and the chosen model"
   const r = requests[0];
   assert.equal(r.model, "Qwen/Qwen3-30B-A3B-Instruct-2507");
   assert.equal(r.temperature, 0.7);
-  assert.deepEqual(r.tools.map((t) => t.function.name), ["look_around"]);
+  assert.deepEqual(
+    r.tools.map((t) => t.function.name),
+    ["look_around"],
+  );
   assert.match(r.messages[0].content, /Robo/);
   assert.match(r.messages[0].content, /pirate/);
 });

@@ -40,6 +40,14 @@ export class Hub {
     this.emitStatus();
   }
 
+  // The Minecraft connection ended: no agent until the bot connects again.
+  detach() {
+    this.run?.controller.abort();
+    this.agent = null;
+    this.executors = null;
+    this.emitStatus();
+  }
+
   // ---- events
   emit(event) {
     const line = { time: Date.now(), ...event };

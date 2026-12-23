@@ -8,7 +8,11 @@ import { buildMcpServer } from "../src/classroom/mcp.js";
 function memoryStore(initial = {}) {
   let config = normalize(initial);
   const listeners = new Set();
-  return { get: () => config, set: (c) => ((config = normalize({ ...config, ...c })), listeners.forEach((l) => l(config)), config), onChange: (l) => listeners.add(l) };
+  return {
+    get: () => config,
+    set: (c) => ((config = normalize({ ...config, ...c })), listeners.forEach((l) => l(config)), config),
+    onChange: (l) => listeners.add(l),
+  };
 }
 
 // A fake agent whose run we control from the test.
@@ -67,14 +71,29 @@ test("every event reaches subscribers and activity", async () => {
   hub.attach({ handle: async () => "Hello!", run: async () => "" }, {});
   await hub.submit("Bob", "hi");
   assert.ok(seen.includes("you") && seen.includes("bot") && seen.includes("status"));
-  assert.deepEqual(hub.activity().map((e) => e.text), ["hi", "Hello!"]);
+  assert.deepEqual(
+    hub.activity().map((e) => e.text),
+    ["hi", "Hello!"],
+  );
 });
 
 test("the MCP server is closed: School Agent tools only, and none can approve", async () => {
   const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
   const server = buildMcpServer(hub);
   const names = Object.keys(server._registeredTools).sort();
-  assert.deepEqual(names, ["chat", "get_activity", "get_agent", "get_status", "look_around", "run_goal", "send_order", "start_goal", "stop", "update_agent", "use_tool"]);
+  assert.deepEqual(names, [
+    "chat",
+    "get_activity",
+    "get_agent",
+    "get_status",
+    "look_around",
+    "run_goal",
+    "send_order",
+    "start_goal",
+    "stop",
+    "update_agent",
+    "use_tool",
+  ]);
   assert.ok(!names.some((n) => /approv/.test(n)));
 });
 
@@ -98,4 +117,13 @@ test("order() fails at once when Minecraft does not answer the ping", async () =
   const { ok, result } = await hub.order("Alice", "hello");
   assert.equal(ok, false);
   assert.match(result, /ping/);
+});
+
+test("detach() leaves the hub without an agent until the bot connects again", async () => {
+  const hub = new Hub({ store: { get: () => ({ name: "Scout" }), onChange: () => {} }, gate: {} });
+  hub.attach({}, {}, { ping: async () => true });
+  hub.detach();
+  const result = await hub.useTool("me", "look_around");
+  assert.equal(result.ok, false);
+  assert.match(result.result, /not connected/);
 });

@@ -39,7 +39,13 @@ test("places on the ground next to the bot", async () => {
 test("on a tree top, finds a spot within reach instead of giving up", async () => {
   // the bot stands on one leaves block, with leaves around its feet and air below them
   const world = new Map([["0,-1,0", "spruce_leaves"]]);
-  for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) world.set(`${x},0,${z}`, "spruce_leaves");
+  for (const [x, z] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ])
+    world.set(`${x},0,${z}`, "spruce_leaves");
   const bot = fakeBot(world, new Vec3(0, 0, 0));
   const block = await placeNearby(bot, table);
   assert.equal(block?.name, "crafting_table");

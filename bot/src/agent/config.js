@@ -36,7 +36,9 @@ export const DEFAULT_CONFIG = {
 // Checks and cleans a config coming from the builder or the MCP server.
 export function normalize(input = {}) {
   const c = { ...DEFAULT_CONFIG, ...input };
-  const name = String(c.name ?? "").trim().slice(0, 24);
+  const name = String(c.name ?? "")
+    .trim()
+    .slice(0, 24);
   return {
     name: name || DEFAULT_CONFIG.name,
     provider: ["nebius", "openai_compatible", "ollama"].includes(c.provider) ? c.provider : "nebius",
@@ -45,7 +47,10 @@ export function normalize(input = {}) {
     creativity: clamp(Number(c.creativity), 0, 1, DEFAULT_CONFIG.creativity),
     tools: unique(c.tools).filter((t) => ALL_TOOLS.includes(t)),
     approval: unique(c.approval).filter((t) => ALL_TOOLS.includes(t)),
-    forbiddenBlocks: unique(c.forbiddenBlocks).map((b) => String(b).trim().toLowerCase()).filter(Boolean).slice(0, 50),
+    forbiddenBlocks: unique(c.forbiddenBlocks)
+      .map((b) => String(b).trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 50),
     maxSteps: Math.round(clamp(Number(c.maxSteps), 1, 50, DEFAULT_CONFIG.maxSteps)),
     autoEat: c.autoEat !== false,
     selfDefense: c.selfDefense !== false,

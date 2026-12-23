@@ -17,12 +17,7 @@ export const TOOL_DEFINITIONS = [
   fn("inventory", "List the items the bot is carrying."),
   fn("come_to_player", "Walk to a player.", { player: { type: "string" } }, ["player"]),
   fn("follow_player", "Keep following a player until told to stop.", { player: { type: "string" } }, ["player"]),
-  fn(
-    "go_to",
-    "Walk to block coordinates.",
-    { x: { type: "integer" }, y: { type: "integer" }, z: { type: "integer" } },
-    ["x", "y", "z"],
-  ),
+  fn("go_to", "Walk to block coordinates.", { x: { type: "integer" }, y: { type: "integer" }, z: { type: "integer" } }, ["x", "y", "z"]),
   fn("stop", "Stop moving and following."),
   fn(
     "dig_block",
@@ -30,12 +25,7 @@ export const TOOL_DEFINITIONS = [
     { block: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 16 } },
     ["block"],
   ),
-  fn(
-    "place_block",
-    "Place a block from the inventory next to the bot.",
-    { block: { type: "string" } },
-    ["block"],
-  ),
+  fn("place_block", "Place a block from the inventory next to the bot.", { block: { type: "string" } }, ["block"]),
   fn(
     "craft_item",
     "Craft an item (for example oak_planks, stick, crafting_table, wooden_pickaxe). Uses or places a crafting table when needed and says which ingredients are missing.",
@@ -76,7 +66,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     return block.id;
   };
 
-  const countItem = (name) => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
+  const countItem = (name) =>
+    bot.inventory
+      .items()
+      .filter((i) => i.name === name)
+      .reduce((n, i) => n + i.count, 0);
 
   return {
     look_around() {
@@ -95,7 +89,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         .map(([n, c]) => `${n} x${c}`);
       const time = bot.time?.timeOfDay ?? 0;
       const daytime = time < 12000 ? "day" : time < 13000 ? "sunset" : time < 23000 ? "night" : "sunrise";
-      const monsters = hostilesNear(bot, 16).slice(0, 5).map((e) => `${e.name} (${Math.round(e.position.distanceTo(bot.entity.position))} m)`);
+      const monsters = hostilesNear(bot, 16)
+        .slice(0, 5)
+        .map((e) => `${e.name} (${Math.round(e.position.distanceTo(bot.entity.position))} m)`);
       const vitals = bot.game?.gameMode === "creative" ? "Creative mode" : `Health ${Math.round(bot.health)}/20, food ${bot.food}/20`;
       return `Position ${p.x} ${p.y} ${p.z}. ${vitals}. It is ${daytime}. Players: ${players.join(", ") || "none"}. Monsters: ${monsters.join(", ") || "none"}. Blocks nearby: ${blocks.join(", ")}.`;
     },
@@ -157,7 +153,13 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     craft_item({ item, count = 1 }) {
-      return craft(bot, String(item).toLowerCase().replace(/^minecraft:/, ""), count);
+      return craft(
+        bot,
+        String(item)
+          .toLowerCase()
+          .replace(/^minecraft:/, ""),
+        count,
+      );
     },
 
     eat() {
@@ -217,7 +219,12 @@ function frontOrigin(bot) {
 }
 
 const FACES = [
-  [0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+  [0, -1, 0],
+  [0, 1, 0],
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+  [0, 0, -1],
 ];
 
 // Places one block at an exact position, leaning on any solid neighbour.

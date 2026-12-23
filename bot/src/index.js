@@ -27,15 +27,10 @@ const store = new ConfigStore(env.AGENT_FILE ?? fileURLToPath(new URL("../agents
 const gate = new ApprovalGate({ teacher }); // the teacher approves from the panel, or in the game chat
 const getClient = makeClientFactory(env);
 
-const bot = mineflayer.createBot({
-  host: env.MC_HOST ?? "localhost",
-  port: Number(env.MC_PORT ?? 25565),
-  username: env.MC_USERNAME ?? "SchoolAgent",
-  auth: env.MC_AUTH ?? "offline",
-});
-bot.loadPlugin(pathfinder);
+const RECONNECT_MS = Number(env.RECONNECT_MS ?? 5000);
+let bot = null; // the current connection; replaced after each reconnect
 
-const say = makeChatter((line) => bot.entity && bot.chat(line));
+const say = makeChatter((line) => bot?.entity && bot.chat(line));
 
 const hub = new Hub({
   store,
@@ -47,8 +42,8 @@ const hub = new Hub({
 const stopMoving = () => {
   hub.stopRequested = true;
   setTimeout(() => (hub.stopRequested = false), 1500);
-  bot.pathfinder?.setGoal(null);
-  bot.stopDigging?.();
+  bot?.pathfinder?.setGoal(null);
+  bot?.stopDigging?.();
 };
 
 startPanel({ port: panelPort, viewerPort, thirdPersonPort, hub, teacher, stopMoving });
@@ -58,37 +53,67 @@ if (!getClient(store.get().provider)) {
   console.warn(`The "${store.get().provider}" provider has no key yet: only !commands work (e.g. !look_around).`);
 }
 
-bot.once("spawn", () => {
-  bot.pathfinder.setMovements(new Movements(bot));
-  if (viewerPort) startViewer(bot, { port: viewerPort, firstPerson: true });
-  if (thirdPersonPort) startViewer(bot, { port: thirdPersonPort, follow: true });
-  const executors = makeExecutors(bot, {
-    onProgress: (p) => hub.setProgress(p),
-    shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
+// Connects to Minecraft. When the connection ends (server restart, kick, network),
+// everything tied to it is released and the bot connects again.
+function connect() {
+  const current = mineflayer.createBot({
+    host: env.MC_HOST ?? "localhost",
+    port: Number(env.MC_PORT ?? 25565),
+    username: env.MC_USERNAME ?? "SchoolAgent",
+    auth: env.MC_AUTH ?? "offline",
   });
-  startReflexes(bot, { getConfig: () => store.get(), report: (text) => hub.reflex(text) });
-  const agent = new Agent({
-    getConfig: () => store.get(),
-    getClient,
-    executors,
-    gate,
-    log: (line) => console.log(`  ${line}`),
-  });
-  hub.attach(agent, executors, { ping: () => serverReady(bot) });
-  startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
-  console.log(`Connected as ${bot.username}.`);
-  bot.chat(`Hi, I'm ${store.get().name}! Start a message with "${prefix}" and tell me what to do.`);
+  bot = current;
+  current.loadPlugin(pathfinder);
+  const release = []; // what to stop when this connection ends
 
-  bot.on("chat", (username, text) => {
-    if (username === bot.username) return;
-    if (gate.handleChat(username, text)) return hub.emit({ type: "approval-done" });
-    if (text.startsWith("!")) return hub.submit(username, text, { source: "chat" });
-    const match = text.match(new RegExp(`^${prefix}[,:]?\\s+(.+)`, "i"));
-    if (!match) return;
-    const goal = match[1].match(/^goal[,:]?\s+(.+)/i); // "agent goal: build a shelter" starts autonomous mode
-    hub.submit(username, goal ? goal[1] : match[1], { mode: goal ? "auto" : "ask", source: "chat" });
-  });
-});
+  current.once("spawn", () => {
+    const bot = current;
+    bot.pathfinder.setMovements(new Movements(bot));
+    for (const [port, options] of [
+      [viewerPort, { firstPerson: true }],
+      [thirdPersonPort, { follow: true }],
+    ]) {
+      if (!port) continue;
+      startViewer(bot, { port, ...options });
+      release.push(bot.viewer.close); // each viewer replaces bot.viewer: keep its own close
+    }
+    const executors = makeExecutors(bot, {
+      onProgress: (p) => hub.setProgress(p),
+      shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
+    });
+    startReflexes(bot, { getConfig: () => store.get(), report: (text) => hub.reflex(text) });
+    const agent = new Agent({
+      getConfig: () => store.get(),
+      getClient,
+      executors,
+      gate,
+      log: (line) => console.log(`  ${line}`),
+    });
+    hub.attach(agent, executors, { ping: () => serverReady(bot) });
+    const health = startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
+    release.push(health.stop);
+    console.log(`Connected as ${bot.username}.`);
+    bot.chat(`Hi, I'm ${store.get().name}! Start a message with "${prefix}" and tell me what to do.`);
 
-bot.on("kicked", (reason) => console.error("Kicked:", reason));
-bot.on("error", (error) => console.error(error));
+    bot.on("chat", (username, text) => {
+      if (username === bot.username) return;
+      if (gate.handleChat(username, text)) return hub.emit({ type: "approval-done" });
+      if (text.startsWith("!")) return hub.submit(username, text, { source: "chat" });
+      const match = text.match(new RegExp(`^${prefix}[,:]?\\s+(.+)`, "i"));
+      if (!match) return;
+      const goal = match[1].match(/^goal[,:]?\s+(.+)/i); // "agent goal: build a shelter" starts autonomous mode
+      hub.submit(username, goal ? goal[1] : match[1], { mode: goal ? "auto" : "ask", source: "chat" });
+    });
+  });
+
+  current.on("kicked", (reason) => console.error("Kicked:", reason));
+  current.on("error", (error) => console.error(error.message ?? error));
+  current.once("end", (reason) => {
+    for (const stop of release) stop();
+    hub.detach();
+    console.warn(`Disconnected (${reason}). Reconnecting in ${RECONNECT_MS / 1000} s.`);
+    setTimeout(connect, RECONNECT_MS);
+  });
+}
+
+connect();

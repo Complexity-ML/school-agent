@@ -27,5 +27,12 @@ test("errors are explained in words a student understands", () => {
 
 test("build order goes bottom-up, far side first", () => {
   const order = buildOrder(parsePlan("legend: A=stone\nlayer 1:\nA\nA\nlayer 2:\nA").blocks);
-  assert.deepEqual(order.map((b) => [b.y, b.z]), [[0, 1], [0, 0], [1, 0]]);
+  assert.deepEqual(
+    order.map((b) => [b.y, b.z]),
+    [
+      [0, 1],
+      [0, 0],
+      [1, 0],
+    ],
+  );
 });
