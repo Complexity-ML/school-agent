@@ -30,6 +30,7 @@ const FOODS = [
   "cooked_porkchop",
   "cooked_mutton",
   "cooked_chicken",
+  "cooked_rabbit",
   "cooked_salmon",
   "cooked_cod",
   "bread",
@@ -43,6 +44,7 @@ const FOODS = [
   "beef",
   "porkchop",
   "mutton",
+  "rabbit",
   "chicken",
   "potato",
 ];
@@ -673,7 +675,7 @@ function bestWeapon(bot) {
   return weapons[0];
 }
 
-async function equipWeapon(bot) {
+export async function equipWeapon(bot) {
   const weapon = bestWeapon(bot);
   if (weapon) await bot.equip(weapon, "hand");
 }

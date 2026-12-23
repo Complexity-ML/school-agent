@@ -82,6 +82,17 @@ export async function explore(bot, memory, shouldStop = () => false) {
   throw new Error("The places around are out of reach (water, cliffs): I will try others next time.");
 }
 
+// One stretch in the current direction, to come across something; turns when the way is blocked.
+export async function wander(bot, what) {
+  const to = heading(bot, bot.entity.position);
+  try {
+    await walkTo(bot, to.x, to.z, `new places, looking for ${what}`);
+  } catch (error) {
+    if (error instanceof Alarmed) throw error;
+    bot.seekHeading = ((bot.seekHeading ?? 0) + 1) % HEADINGS.length;
+  }
+}
+
 export function legTowards(from, to) {
   const flat = new Vec3(to.x - from.x, 0, to.z - from.z);
   const distance = flat.norm();

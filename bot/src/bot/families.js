@@ -4,6 +4,7 @@ const FAMILIES = {
   log: /^(?!stripped_)\w+_log$|^(crimson|warped)_stem$/,
   planks: /_planks$/,
   door: /^(?!iron_|\w*copper_)\w+_door$/,
+  meat: /^(cooked_)?(beef|porkchop|mutton|chicken|rabbit)$/,
 };
 
 export const isFamily = (name) => Object.hasOwn(FAMILIES, name);

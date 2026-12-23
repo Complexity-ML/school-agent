@@ -8,6 +8,7 @@ import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
+import { hunt } from "./hunt.js";
 import { explore, seek } from "./seek.js";
 import {
   canLeanOn,
@@ -84,6 +85,9 @@ export const TOOL_DEFINITIONS = [
     { plan: { type: "string", description: "The plan, in the text layer format." } },
     ["plan"],
   ),
+  fn("hunt", "Hunt animals for food: run after the nearest one, kill it and pick up its meat, until `count` more meat is carried.", {
+    count: { type: "integer", minimum: 1, maximum: 16 },
+  }),
   fn("explore", "Walk to a place the bot has not been to yet, the nearest to its base first, and say what is there."),
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
@@ -522,6 +526,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return `House reinforced: ${blocks.length - left} of ${blocks.length} blocks are stone.`;
     },
 
+    hunt({ count = 2 }) {
+      return hunt(bot, count, shouldStop);
+    },
+
     explore() {
       return explore(bot, home, shouldStop);
     },
@@ -534,7 +542,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
   const { dig_block: gather, build_home: build } = tools;
   // Out of breath: up to the air before anything else, or every action would stop at once.
-  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter", "explore"]) {
+  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter", "explore", "hunt"]) {
     const work = tools[name];
     tools[name] = async (args) => {
       await surface(bot);

@@ -47,6 +47,8 @@ pub fn objectives() -> Vec<Objective> {
     vec![
         objective(SAFETY, "shelter", "Abri : si les monstres sont plus forts", "Le bot travaille jour et nuit et se défend ; il ne se cache que si les monstres sont plus forts que lui, selon sa vie et son arme. Passe avant les autres objectifs.", "input.sensors.danger == true",
             vec![("mc_take_shelter", json!({}))]).first(),
+        objective(SAFETY, "food", "Nourriture : 4 viandes", "Le bot chasse tant qu'il porte moins de 4 viandes, crues ou cuites ; il les mange tout seul quand il a faim.", "input.inventory.meat < 4",
+            vec![("mc_hunt", json!({ "count": 2 }))]),
         objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
         objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
             vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]),
