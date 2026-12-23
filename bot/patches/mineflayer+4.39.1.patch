@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer/lib/plugins/craft.js b/node_modules/mineflayer/lib/plugins/craft.js
-index fb2766a..6b468bd 100644
+index fb2766a..071a985 100644
 --- a/node_modules/mineflayer/lib/plugins/craft.js
 +++ b/node_modules/mineflayer/lib/plugins/craft.js
 @@ -52,6 +52,13 @@ function inject (bot) {
@@ -40,26 +40,68 @@ index fb2766a..6b468bd 100644
          if (++ingredientIndex < recipe.ingredients.length) {
            await nextIngredientsClick()
          } else {
-@@ -128,7 +135,13 @@ function inject (bot) {
-       async function putMaterialsAway () {
+@@ -125,10 +132,22 @@ function inject (bot) {
+         }
+       }
+ 
+-      async function putMaterialsAway () {
++      // Puts the cursor item back in the inventory until the server, not the
++      // model, says the cursor is empty: the model's own put-away clicks can
++      // be ignored by the server and leave the item on the cursor.
++      async function settleCursor (slot) {
          const start = window.inventoryStart
          const end = window.inventoryEnd
 -        await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
-+        // the server, not the model, says when the cursor is empty
-+        for (let tries = 0; tries < 3; tries++) {
-+          await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
++        await bot._syncWindow(window)
++        for (let tries = 0; tries < 3 && window.selectedItem; tries++) {
++          await bot.putSelectedItemRange(start, end, window, slot)
 +          await bot._syncWindow(window)
-+          if (!window.selectedItem) break
 +        }
-+        if (window.selectedItem) throw new Error('crafting: could not put the leftover ' + window.selectedItem.name + ' away')
++        if (window.selectedItem) throw new Error('crafting: could not put the ' + window.selectedItem.name + ' on the cursor away')
++      }
++
++      async function putMaterialsAway () {
++        await settleCursor(originalSourceSlot)
          await grabResult()
        }
  
+@@ -139,6 +158,7 @@ function inject (bot) {
+         const item = new Item(recipe.result.id, recipe.result.count, recipe.result.metadata)
+         window.updateSlot(0, item)
+         await bot.putAway(0)
++        await settleCursor(null)
+         await updateOutShape()
+       }
+ 
 diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
-index ef5664b..b25285a 100644
+index ef5664b..ad92f13 100644
 --- a/node_modules/mineflayer/lib/plugins/inventory.js
 +++ b/node_modules/mineflayer/lib/plugins/inventory.js
-@@ -801,7 +801,20 @@ function inject (bot, { hideErrors }) {
+@@ -30,9 +30,12 @@ function inject (bot, { hideErrors }) {
+   let eatingTask = createDoneTask()
+ 
+   let nextActionNumber = 0 // < 1.17
+-  let stateId = -1
++  // Each window keeps its own state id: an inventory update (window 0) while a
++  // crafting table is open must not overwrite the table's id, or the server
++  // rejects the next click on the table's result slot as stale.
++  const stateIds = new Map()
+   if (bot.supportFeature('stateIdUsed')) {
+-    const listener = packet => { stateId = packet.stateId }
++    const listener = packet => { if (packet.windowId >= 0) stateIds.set(packet.windowId, packet.stateId) }
+     bot._client.on('window_items', listener)
+     bot._client.on('set_slot', listener)
+   }
+@@ -633,7 +636,7 @@ function inject (bot, { hideErrors }) {
+     if (bot.supportFeature('stateIdUsed')) { // 1.17.1 +
+       bot._client.write('window_click', {
+         windowId: window.id,
+-        stateId,
++        stateId: stateIds.get(window.id) ?? -1,
+         slot,
+         mouseButton,
+         mode,
+@@ -801,7 +804,20 @@ function inject (bot, { hideErrors }) {
      updateHeldItem()
      bot.emit(`setSlot:${window.id}`, oldItem, newItem)
    }
