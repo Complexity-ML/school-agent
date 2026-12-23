@@ -78,8 +78,11 @@ export async function equipFor(bot, block) {
 // Walks over the items dropped near a position so the bot picks them up.
 export async function collectDrops(bot, position, radius = 5) {
   const near = (e) => e?.name === "item" && e.position.distanceTo(position) <= radius;
-  // pong: the server spawns the dropped item a tick after the block breaks
-  await waitFor(bot, "itemDrop", (e) => (e ? near(e) : Object.values(bot.entities).some(near)), 1500);
+  // pong: the server spawns the block's own drop at its center a tick after it breaks;
+  // other drops nearby (dirt dug on the way) must not end the wait early
+  const center = position.offset(0.5, 0.5, 0.5);
+  const fromBlock = (e) => near(e) && e.position.distanceTo(center) <= 1;
+  await waitFor(bot, "itemDrop", (e) => (e ? fromBlock(e) : Object.values(bot.entities).some(fromBlock)), 1500);
   const drops = Object.values(bot.entities).filter(near);
   for (const drop of drops.slice(0, 8)) {
     if (!bot.entities[drop.id]) continue; // already picked up
