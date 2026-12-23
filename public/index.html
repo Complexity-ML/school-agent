@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School Agent</title>
+<link rel="icon" href="logo.svg">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  .glass { background: rgba(18, 22, 20, .72); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; }
+  #feed { position: fixed; left: 20px; bottom: 92px; width: min(520px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+  .msg { padding: 8px 12px; max-width: 100%; white-space: pre-wrap; word-break: break-word; animation: in .2s ease-out; }
+  .msg.you { align-self: flex-end; background: rgba(47, 107, 79, .85); }
+  .msg.tool { font: 12px/1.35 ui-monospace, Menlo, monospace; color: #cfd6d1; }
+  .msg.error { background: rgba(140, 35, 35, .85); }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  #bar { position: fixed; left: 20px; right: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; }
+  #bar img { width: 36px; height: 36px; }
+  #bar b { font-size: 15px; margin-right: 4px; white-space: nowrap; }
+  #bar input { flex: 1; min-width: 0; padding: 11px 14px; border: 0; border-radius: 10px; font: inherit; color: #fff; background: rgba(255,255,255,.1); outline: none; }
+  #bar input::placeholder { color: rgba(255,255,255,.5); }
+  button { padding: 10px 16px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; background: #2f9e64; color: #fff; }
+  button.no { background: rgba(255,255,255,.14); }
+  #approval { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); padding: 14px 16px; display: none; border-color: #f2c14e; }
+  #approval p { margin: 0 0 10px; }
+  #approval button { margin-right: 8px; }
+</style>
+</head>
+<body>
+<iframe id="camera" title="Bot camera"></iframe>
+<div id="approval" class="glass"><p id="approval-text"></p><button id="yes">Approve</button><button id="no" class="no">Refuse</button></div>
+<div id="feed"></div>
+<form id="bar" class="glass">
+  <img src="logo.svg" alt=""><b>School Agent</b>
+  <input id="text" autocomplete="off" placeholder="Tell the bot what to do…" autofocus>
+  <button>Send</button>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  fetch("/api/config").then((r) => r.json()).then(({ viewerPort }) => {
+    $("camera").src = `${location.protocol}//${location.hostname}:${viewerPort}`;
+  });
+
+  const MAX = 6;
+  const add = (type, text) => {
+    const div = document.createElement("div");
+    div.className = `msg glass ${type}`;
+    div.textContent = text;
+    $("feed").append(div);
+    while ($("feed").children.length > MAX) $("feed").firstChild.remove();
+  };
+
+  new EventSource("/api/events").onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
+    if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
+    add(ev.type, ev.who && ev.type !== "bot" ? `${ev.who}: ${ev.text}` : ev.text);
+  };
+
+  const answer = (ok) => fetch("/api/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ok }) });
+  $("yes").onclick = () => answer(true);
+  $("no").onclick = () => answer(false);
+
+  $("bar").onsubmit = (e) => {
+    e.preventDefault();
+    const text = $("text").value.trim();
+    if (!text) return;
+    $("text").value = "";
+    fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  };
+</script>
+</body>
+</html>

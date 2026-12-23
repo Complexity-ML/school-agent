@@ -34,6 +34,13 @@ export class ApprovalGate {
     });
   }
 
+  // Answer from the teacher's web panel.
+  answer(ok) {
+    if (!this.pending) return false;
+    this.pending.resolve(ok);
+    return true;
+  }
+
   // Called for every chat line. Returns true if the line was an approval answer.
   handleChat(username, text) {
     if (!this.pending || username !== this.teacher) return false;

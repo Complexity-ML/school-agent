@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="School Agent">
+  <!-- An isometric block wearing a graduation cap -->
+  <path d="M32 26 52 36 32 46 12 36Z" fill="#7fbf5a"/>
+  <path d="M12 36 32 46V60L12 50Z" fill="#8a5a36"/>
+  <path d="M52 36 32 46V60L52 50Z" fill="#6b4428"/>
+  <path d="M12 36 32 46 52 36" fill="none" stroke="#5e9a40" stroke-width="1.5"/>
+  <path d="M32 6 56 15 32 24 8 15Z" fill="#1f2a24"/>
+  <path d="M18 18.8V25c0 3 6.3 5.5 14 5.5S46 28 46 25v-6.2L32 24Z" fill="#2c3a32"/>
+  <path d="M56 15v11" stroke="#f2c14e" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="56" cy="27.5" r="2.2" fill="#f2c14e"/>
+</svg>

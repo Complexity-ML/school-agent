@@ -1,5 +1,7 @@
 # School Agent
 
+<img src="public/logo.svg" width="72" alt="School Agent logo">
+
 A Minecraft agent for the classroom. Students give it orders in plain language in the
 game chat ("agent, bring me some wood"). An open model on **Nebius Token Factory**
 turns each order into actions, and the bot carries them out. Actions that change the
@@ -28,6 +30,8 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
 - `src/tools.js`: the 9 tools (look around, inventory, come to a player, follow, go to,
   stop, dig, place, say) as JSON schemas, and their Mineflayer implementations.
 - `src/approval.js`: the teacher approval gate.
+- `src/panel.js` and `public/`: the teacher panel, a web page with the bot's camera in
+  full screen, a command bar, the agent's last steps and the approval prompt.
 
 Token Factory is called directly through its OpenAI-compatible API
 (`https://api.tokenfactory.nebius.com/v1/`), with no third-party router.
@@ -40,11 +44,13 @@ server (a local one is provided) and Minecraft Java Edition to join it.
 ```bash
 npm install
 cp .env.example .env        # then put your key in NEBIUS_API_KEY and your name in TEACHER
-docker compose up -d        # local Paper 1.21.11 server, offline mode, peaceful
+docker compose up -d        # local Paper 1.21.4 server, offline mode, peaceful
 npm start
 ```
 
-Join `localhost` from Minecraft 1.21.11 and type in the chat:
+Open the teacher panel at http://localhost:3000: you see what the bot sees and can
+give it orders from the command bar. Students can also join `localhost` from
+Minecraft 1.21.4 and type in the chat:
 
 ```
 agent come to me
@@ -62,6 +68,11 @@ agent cut 3 oak logs        <- the teacher is asked to approve
 | `MC_USERNAME`, `MC_AUTH` | `SchoolAgent`, `offline` | Bot account (`microsoft` for online servers) |
 | `TEACHER` | empty | Player who approves risky actions; empty means free play |
 | `CALL_PREFIX` | `agent` | Word that starts a request |
+| `PANEL_PORT` | `3000` | Teacher panel |
+| `VIEWER_PORT`, `VIEWER_FIRST_PERSON` | `3007`, `true` | Bot camera (prismarine-viewer); `0` disables it |
+
+Without `NEBIUS_API_KEY` the bot runs in manual mode: `!tool_name {json}` commands
+(for example `!look_around` or `!dig_block {"block":"oak_log"}`) call a tool directly.
 
 ## Tests
 
