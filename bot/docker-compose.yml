@@ -10,7 +10,7 @@ services:
       TYPE: PAPER
       VERSION: "1.21.4"
       ONLINE_MODE: "FALSE"
-      DIFFICULTY: peaceful
+      DIFFICULTY: easy
       MODE: survival
       # no spawn protection: bots are not ops and must be able to build near spawn
       SPAWN_PROTECTION: "0"
