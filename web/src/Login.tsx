@@ -39,13 +39,13 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
       </div>
       <div className="flex w-full max-w-sm flex-col gap-6">
         <a href="#/" className="flex items-center gap-2 self-center font-semibold">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">P</div>
+          <img src="/logo.svg" alt="" className="size-9" />
           School Agent
         </a>
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-xl">{login ? "Connexion" : "Créer un compte"}</CardTitle>
-            <CardDescription>Un seul canevas pour vos services cloud, vos workflows et vos agents.</CardDescription>
+            <CardDescription>Programmez votre agent Minecraft avec des cartes.</CardDescription>
           </CardHeader>
           <CardContent>
             <form

@@ -49,12 +49,10 @@ export function AppSidebar({ user, active, onLogout }: { user: User; active: Sec
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <a href="#/">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary font-heading text-base font-bold text-sidebar-primary-foreground">
-                  P
-                </div>
+                <img src="/logo.svg" alt="" className="size-8 shrink-0" />
                 <div className="grid flex-1 text-left leading-tight">
                   <span className="truncate font-semibold">School Agent</span>
-                  <span className="truncate text-xs text-muted-foreground">Infra, workflows et agents</span>
+                  <span className="truncate text-xs text-muted-foreground">Agents Minecraft pour la classe</span>
                 </div>
               </a>
             </SidebarMenuButton>
