@@ -10,6 +10,10 @@ const UP = 5; // highest log within reach, counted from the ground
 
 export const isTree = (name) => name?.endsWith("_leaves") || isA(name, "log");
 
+// A diagonal past a solid corner: the server sees the bot rub against the block and puts it back at every
+// step. It walked on the spot against a bamboo, whose real place in its cell the bot does not even know.
+const cutsCorner = (movements, node, { x, z }) => [0, 1].some((y) => movements.getBlock(node, x, y, 0).physical || movements.getBlock(node, 0, y, z).physical);
+
 export function tidyMoves(movements, registry) {
   movements.allow1by1towers = false; // only to build, see withTowers
   movements.allowParkour = false;
@@ -19,6 +23,7 @@ export function tidyMoves(movements, registry) {
   // Every step onto leaves costs 8 more: the bot can still come down from a tree, it no longer goes up.
   for (const [name, move] of Object.entries({ getMoveForward, getMoveJumpUp, getMoveDiagonal }))
     movements[name] = function (node, dir, neighbors) {
+      if (name === "getMoveDiagonal" && cutsCorner(this, node, dir)) return;
       const from = neighbors.length;
       move.call(this, node, dir, neighbors);
       for (const next of neighbors.slice(from)) if (leaves.has(this.getBlock(next, 0, -1, 0).type)) next.cost += 8;

@@ -12,6 +12,7 @@ const BABY = 16; // metadata index: a young one drops nothing
 const REACH = 3;
 const SWORD_MS = 650; // the sword recovers between two hits
 const CHASE_MS = 20000;
+const BLOCKED_MS = 3000; // no step forward for that long: this one is out of reach
 const LEGS = 3; // stretches walked per call when no animal is in sight
 
 const meat = (bot) =>
@@ -60,6 +61,8 @@ async function chase(bot, prey, shouldStop) {
   bot.pathfinder.setGoal(new goals.GoalFollow(prey, 1), true);
   const started = Date.now();
   let struck = 0;
+  let at = bot.entity.position.clone();
+  let movedAt = started;
   let down = false;
   const onDead = (entity) => (down ||= entity.id === prey.id);
   bot.on("entityDead", onDead);
@@ -71,6 +74,10 @@ async function chase(bot, prey, shouldStop) {
         await bot.lookAt(prey.position.offset(0, prey.height * 0.7, 0), true);
         bot.attack(prey);
       }
+      if (bot.entity.position.distanceTo(at) > 1 || bot.targetDigBlock || prey.position.distanceTo(bot.entity.position) <= REACH) {
+        at = bot.entity.position.clone();
+        movedAt = Date.now();
+      } else if (Date.now() - movedAt > BLOCKED_MS) break;
       await new Promise((r) => setTimeout(r, 50));
     }
     return down || (struck > 0 && !bot.entities[prey.id]);

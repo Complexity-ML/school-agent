@@ -47,3 +47,21 @@ test("no pillar, no walk on leaves; pillars only while building", async () => {
   await withTowers({ pathfinder: { movements } }, async () => assert.equal(movements.allow1by1towers, true));
   assert.equal(movements.allow1by1towers, false);
 });
+
+test("it goes round a solid corner instead of rubbing against it", () => {
+  // Something solid at the feet or the head on one side of the diagonal (1, 1).
+  const run = (solid) => {
+    const movements = {
+      getMoveForward: () => {},
+      getMoveJumpUp: () => {},
+      getMoveDiagonal: (_node, _dir, neighbors) => neighbors.push({ cost: 1 }),
+      getBlock: (_node, dx, dy, dz) => ({ physical: `${dx},${dy},${dz}` === solid }),
+    };
+    tidyMoves(movements, { itemsByName: { dirt: { id: 3 } }, blocksArray: [] });
+    const steps = [];
+    movements.getMoveDiagonal({}, { x: 1, z: 1 }, steps);
+    return steps.length;
+  };
+  assert.equal(run("none"), 1);
+  for (const corner of ["1,0,0", "0,0,1", "1,1,0", "0,1,1"]) assert.equal(run(corner), 0, corner);
+});
