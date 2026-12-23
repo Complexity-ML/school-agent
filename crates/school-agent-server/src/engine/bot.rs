@@ -48,10 +48,23 @@ async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::
         None => return Ok(CardOutcome::error("Le bot ne répond pas au ping")),
     };
     let text = data.get("result").and_then(Value::as_str).unwrap_or("").to_string();
+    let tokens = data.get("tokens").and_then(Value::as_u64).filter(|t| *t > 0);
     if data.get("ok") == Some(&Value::Bool(true)) {
-        Ok(CardOutcome::ok(text.clone(), "out", output(&text, data.get("state"))))
+        let mut out = output(&text, data.get("state"));
+        if let Some(t) = tokens {
+            out["tokens"] = json!(t);
+        }
+        let message = match tokens {
+            Some(t) => format!("{text} · {t} tokens"),
+            None => text,
+        };
+        Ok(CardOutcome::ok(message, "out", out))
     } else {
-        Ok(CardOutcome::error(if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text }))
+        let text = if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text };
+        Ok(CardOutcome::error(match tokens {
+            Some(t) => format!("{text} · {t} tokens"),
+            None => text,
+        }))
     }
 }
 

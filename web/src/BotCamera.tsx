@@ -88,10 +88,10 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
     setTimeout(() => void refresh(), 300); // l'ordre apparaît dès que le bot l'a reçu
     try {
       const r = await api.chat(projectId, message, mode);
-      if (r.added) {
-        const cards = `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""}`;
-        setNotes((n) => [...n, { time: now(), who: "step", text: r.zone ? `${cards} dans la zone « ${r.zone} »` : cards }]);
-      }
+      const cards = r.added ? `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""}${r.zone ? ` dans la zone « ${r.zone} »` : ""}` : "";
+      const tokens = r.tokens ? `${r.tokens} tokens` : "";
+      const note = [cards, tokens].filter(Boolean).join(" · ");
+      if (note) setNotes((n) => [...n, { time: now(), who: "step", text: note }]);
     } catch (e) {
       setNotes((n) => [...n, { time: now(), who: "error", text: e instanceof Error ? e.message : String(e) }]);
     } finally {

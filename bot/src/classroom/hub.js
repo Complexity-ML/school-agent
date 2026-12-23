@@ -202,9 +202,11 @@ export class Hub {
 
     const run = { controller: new AbortController(), mode, requester, request: text, step: 0, startedAt: Date.now(), inbox: [] };
     this.run = run;
+    this.lastTokens = 0;
     this.cards = {};
     this.emitStatus();
     const onStep = (event) => {
+      if (event.kind === "usage") return void (run.tokens = event.tokens);
       if (event.kind === "think") return this.emit({ type: "think", text: event.text });
       if (event.kind === "heard") return this.emit({ type: "heard", text: event.text });
       if (event.kind === "start") {
@@ -231,6 +233,8 @@ export class Hub {
       return reply(`Sorry, I couldn't reach my model (${error.message}).`, "error");
     } finally {
       this.run = null;
+      this.lastTokens = run.tokens ?? 0;
+      if (run.tokens) this.emit({ type: "usage", text: `${run.tokens} tokens used` });
       this.emit({ type: "approval-done" });
       this.emitStatus();
     }
@@ -243,7 +247,7 @@ export class Hub {
     if (offline) return { ...offline, steps: [] };
     const steps = [];
     const result = await this.submit(requester, text, { ...options, steps });
-    return { ok: orderOk(result), result, steps };
+    return { ok: orderOk(result), result, steps, tokens: this.lastTokens ?? 0 };
   }
 
   // Runs one tool directly, like a "!tool {json}" command, and waits for it.

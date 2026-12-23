@@ -27,6 +27,8 @@ export const DEFAULT_CONFIG = {
   approval: [],
   forbiddenBlocks: [],
   maxSteps: 20,
+  // Tokens the model may use for one order or goal: the agent stops when they are used up.
+  tokenBudget: 20000,
   // Reflexes (rule cards): they run on their own, outside the model.
   autoEat: true,
   selfDefense: true,
@@ -52,6 +54,7 @@ export function normalize(input = {}) {
       .filter(Boolean)
       .slice(0, 50),
     maxSteps: Math.round(clamp(Number(c.maxSteps), 1, 50, DEFAULT_CONFIG.maxSteps)),
+    tokenBudget: Math.round(clamp(Number(c.tokenBudget), 1000, 200000, DEFAULT_CONFIG.tokenBudget)),
     autoEat: c.autoEat !== false,
     selfDefense: c.selfDefense !== false,
     layout: typeof c.layout === "object" && c.layout ? c.layout : {},

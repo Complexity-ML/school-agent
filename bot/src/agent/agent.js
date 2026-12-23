@@ -17,6 +17,8 @@ export const PLAN_PROMPT = `You are in plan mode: your tool calls are not run no
 student reads and runs later. Call the tools in the order they should run, with exact arguments, then
 answer in one short sentence describing the program.`;
 export const PLANNED = "Planned: this becomes a card, it has not run yet.";
+// The answer is one or two sentences and tool calls are short: a cap keeps a confused model cheap.
+export const MAX_ANSWER_TOKENS = 400;
 
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
@@ -55,7 +57,9 @@ export class Agent {
     ];
     const enabled = config ? TOOL_DEFINITIONS.filter((t) => config.tools.includes(t.function.name)) : TOOL_DEFINITIONS;
     const tools = autonomous ? [...enabled, FINISH_TOOL] : enabled;
+    const budget = config?.tokenBudget ?? Infinity;
     let step = 0;
+    let used = 0; // tokens counted by the provider (usage), for this order or goal
     while (step < limit) {
       if (signal?.aborted) return "Stopped by the teacher.";
       for (const note of inbox()) {
@@ -63,13 +67,19 @@ export class Agent {
         onStep({ kind: "heard", text: `${note.from}: ${note.text}` });
       }
       const response = await client.chat.completions.create(
-        { model, messages, tools, tool_choice: "auto", temperature: config?.creativity ?? 0.2 },
+        { model, messages, tools, tool_choice: "auto", temperature: config?.creativity ?? 0.2, max_tokens: MAX_ANSWER_TOKENS },
         signal ? { signal } : undefined,
       );
+      const usage = response.usage;
+      if (usage) {
+        used += usage.total_tokens ?? (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0);
+        onStep({ kind: "usage", tokens: used, budget });
+      }
       const message = response.choices[0].message;
       messages.push(message);
       const thought = message.content?.trim();
       if (!message.tool_calls?.length) return thought || "Done.";
+      if (used >= budget) return `I stopped: my token budget (${budget}) is used up.`;
       if (thought) onStep({ kind: "think", text: thought });
       for (const call of message.tool_calls) {
         if (signal?.aborted) return "Stopped by the teacher.";

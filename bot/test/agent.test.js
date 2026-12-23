@@ -165,3 +165,33 @@ test("plan mode chooses tools without running them", async () => {
   );
   assert.match(client.calls[0][0].content, /plan mode/);
 });
+
+test("counts the provider's tokens and stops when the budget is used up", async () => {
+  const messages = [toolCall("1", "look_around", {}), toolCall("2", "look_around", {}), { role: "assistant", content: "Done." }];
+  const client = {
+    requests: [],
+    chat: {
+      completions: {
+        create: async (request) => {
+          client.requests.push(request);
+          return { choices: [{ message: messages.shift() }], usage: { prompt_tokens: 700, completion_tokens: 50 } };
+        },
+      },
+    },
+  };
+  const usage = [];
+  let looked = 0;
+  const agent = new Agent({
+    getClient: () => client,
+    getConfig: () => normalize({ tools: ALL_TOOLS, tokenBudget: 1000 }),
+    executors: { look_around: () => (looked++, "Trees.") },
+  });
+  const answer = await agent.handle("Alice", "look", { onStep: (e) => e.kind === "usage" && usage.push(e.tokens) });
+  assert.match(answer, /budget \(1000\)/);
+  assert.deepEqual(usage, [750, 1500], "750 tokens per call, counted as the provider reports them");
+  assert.equal(looked, 1, "the second tool call is not run once the budget is used up");
+  assert.ok(
+    client.requests.every((r) => r.max_tokens > 0),
+    "every call caps the answer",
+  );
+});

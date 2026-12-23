@@ -189,7 +189,7 @@ async fn chat(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<Cha
         let room = s.rooms.get(id).await?;
         room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, &theme, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     }
-    Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added, "zone": if added > 0 { Some(theme) } else { None } })))
+    Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added, "zone": if added > 0 { Some(theme) } else { None }, "tokens": data["tokens"].as_u64().unwrap_or(0) })))
 }
 
 /// Ce que fait le bot, pour le chat de la vue caméra.
