@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EyeOffIcon, Maximize2Icon, Minimize2Icon, SendIcon, VideoIcon } from "lucide-react";
+import { ExternalLinkIcon, EyeOffIcon, Maximize2Icon, Minimize2Icon, SendIcon, VideoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type BotEvent } from "./api";
@@ -116,6 +116,11 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
           {VIEWS[v].label}
         </Button>
       ))}
+      <Button asChild size="icon" variant="ghost" className="size-6" title="Ouvrir cette caméra dans un onglet du navigateur">
+        <a href={VIEWS[view].url} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir la caméra dans un onglet">
+          <ExternalLinkIcon />
+        </a>
+      </Button>
       {size === "mini" ? (
         <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("max")} title="Agrandir, avec le chat de l'agent">
           <Maximize2Icon />
