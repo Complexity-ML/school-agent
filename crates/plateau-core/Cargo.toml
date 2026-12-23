@@ -1,0 +1,11 @@
+[package]
+name = "plateau-core"
+description = "Plateau: catalogue des cartes, fils typés et estimation de coût"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true

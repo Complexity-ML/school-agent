@@ -1,0 +1,145 @@
+/* Canevas Plateau : blocs, zones, ports et curseurs.
+   Tout le reste de l'interface est en shadcn/ui (Tailwind) ; ici seulement ce que React Flow dessine. */
+
+:root {
+  --canvas-bg: #fafaf9;
+  --canvas-dot: #d4d4d8;
+  --node-bg: var(--card);
+  --node-border: oklch(0.86 0.005 286);
+  --node-ink: var(--card-foreground);
+  --node-muted: var(--muted-foreground);
+  --cost: #a16207;
+  --ok: #047857;
+  --run: #2457c5;
+  --wait: #9a6406;
+  --err: var(--destructive);
+  --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+}
+.dark {
+  --canvas-bg: #121214;
+  --canvas-dot: #3f3f46;
+  --node-border: oklch(0.36 0.006 286);
+  --cost: #fbbf24;
+  --ok: #34d399;
+  --run: #7aa2ff;
+  --wait: #fbbf24;
+}
+
+html, body, #root { height: 100%; }
+
+/* React Flow suit le thème de l'application, pas celui du système. */
+.react-flow { color-scheme: light; --xy-background-color: var(--canvas-bg); }
+.dark .react-flow { color-scheme: dark; }
+.react-flow__controls { border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
+.react-flow__controls-button { background: var(--card); border-bottom: 1px solid var(--border); color: var(--foreground); fill: currentColor; }
+.react-flow__controls-button:hover { background: var(--muted); }
+.react-flow__minimap { border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+.react-flow__edge-textbg { fill: var(--card); }
+
+.sample {
+  font-family: var(--mono); font-size: 11px; background: var(--muted); color: var(--foreground);
+  border-radius: 8px; padding: 8px; max-height: 220px; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-word;
+}
+
+/* ---- Blocs du canevas (« cartes ») */
+.card-icon { width: 24px; height: 24px; border-radius: 7px; display: inline-grid; place-items: center; flex: none; }
+.card-icon.big { width: 36px; height: 36px; border-radius: 10px; }
+.react-flow .card-icon { width: 24px; height: 24px; }
+
+.card {
+  position: relative; width: 210px; background: var(--node-bg); color: var(--node-ink);
+  border: 1.5px solid var(--node-border); border-radius: 14px; padding: 10px 12px; font-size: 13px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+.card.selected { border-color: var(--foreground); box-shadow: 0 0 0 3px color-mix(in oklab, var(--foreground) 14%, transparent); }
+.card-head { display: flex; gap: 9px; align-items: center; }
+.card-titles { min-width: 0; flex: 1; }
+.card-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-kind { color: var(--node-muted); font-size: 11.5px; }
+.card-cost { font-family: var(--mono); font-size: 11.5px; color: var(--cost); font-weight: 600; margin-top: 8px; }
+.card .lock { border-radius: 8px; padding: 3px 5px; display: inline-grid; place-items: center; background: color-mix(in oklab, var(--cost) 16%, transparent); color: var(--cost); }
+.beta-tag {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  background: color-mix(in oklab, #e11d48 14%, var(--card)); color: #be123c; border-radius: 6px; padding: 1px 5px;
+}
+.dark .beta-tag { color: #fda4af; }
+.beta-tag.corner { position: absolute; top: -8px; right: 10px; }
+
+.port { width: 12px !important; height: 12px !important; border-width: 2.5px !important; }
+.port-in { background: var(--node-bg) !important; }
+.port-out { border-color: var(--node-bg) !important; }
+.port-label {
+  position: absolute; left: 14px; top: -7px; font-size: 10.5px; font-weight: 600; color: var(--node-muted);
+  background: var(--node-bg); padding: 0 4px; border-radius: 6px; pointer-events: none; white-space: nowrap;
+}
+.zone-port { background: var(--node-muted) !important; border-color: var(--node-bg) !important; }
+.zone-port.off { visibility: hidden; }
+
+/* Exécution */
+.card.st-running { border-color: var(--run); box-shadow: 0 0 0 3px color-mix(in oklab, var(--run) 20%, transparent); }
+.card.st-ok { border-color: var(--ok); }
+.card.st-error, .card.st-incident { border-color: var(--err); box-shadow: 0 0 0 3px color-mix(in oklab, var(--err) 20%, transparent); }
+.card.st-waiting { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in oklab, var(--wait) 22%, transparent); }
+.card.st-refused, .card.st-stopped { border-color: #8a8a8a; }
+.card-status {
+  margin-top: 8px; font-size: 11.5px; line-height: 1.35; color: var(--node-muted); max-width: 240px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card-status strong { color: var(--node-ink); }
+.card-status.ok strong { color: var(--ok); }
+.card-status.error strong, .card-status.incident strong { color: var(--err); }
+.card-status.waiting strong { color: var(--wait); }
+.card-status.running strong { color: var(--run); }
+
+/* Bornes */
+.bounds { margin-top: 8px; display: grid; gap: 5px; }
+.tiers { display: flex; gap: 4px; }
+.tier { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; color: var(--node-muted); }
+.tier.past { background: var(--muted); }
+.tier.on { background: var(--foreground); color: var(--background); border-color: var(--foreground); }
+.bounds-stats { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--node-muted); }
+.bounds-stats .bad { color: var(--err); font-weight: 600; }
+.bounds-human { font-size: 11.5px; font-weight: 600; color: var(--wait); }
+
+/* ---- Zones : la couleur choisie est un pastel en clair, une teinte discrète en sombre. */
+.zone {
+  width: 100%; height: 100%; border-radius: 18px; color: var(--foreground);
+  background: var(--zone); border: 1.5px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.dark .zone {
+  background: color-mix(in oklab, var(--zone) 9%, var(--canvas-bg));
+  border-color: color-mix(in oklab, var(--zone) 22%, var(--canvas-bg));
+}
+.zone.selected { border-color: color-mix(in oklab, var(--foreground) 45%, transparent); }
+.zone.paused { border: 2px dashed #7b7688; }
+.zone-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 14px; cursor: grab; }
+.zone:not(.summary) .zone-head { flex-wrap: wrap; row-gap: 3px; }
+.zone-label { font-weight: 700; font-size: 14px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.zone-right { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-shrink: 0; }
+.zone-cost { font-family: var(--mono); font-size: 12px; color: var(--cost); font-weight: 600; }
+.zone-state {
+  border-radius: 12px; font-size: 11px; padding: 3px 7px; white-space: nowrap;
+  background: color-mix(in oklab, var(--card) 70%, transparent); color: var(--ok);
+}
+.zone-state.alert { background: color-mix(in oklab, var(--wait) 18%, var(--card)); color: var(--wait); }
+.zone-state.waiting { color: #7c5cd6; }
+.zone.paused .zone-state { color: var(--muted-foreground); }
+.zone.summary { border-width: 2px; }
+.zone.summary .zone-head { padding: 18px 24px 6px; flex-direction: column; align-items: flex-start; gap: 4px; }
+.zone.summary .zone-label { white-space: normal; max-width: 100%; font-size: 32px; line-height: 1.1; overflow-wrap: anywhere; }
+.zone.summary .zone-cost { font-size: 24px; }
+.zone.summary .zone-right { margin-left: 0; }
+.zone-summary { padding: 4px 24px; font-size: 26px; color: var(--muted-foreground); display: grid; gap: 10px; }
+.zone-summary .health { color: var(--ok); font-weight: 600; }
+.zone-summary .health.busy { color: var(--run); }
+
+/* ---- Curseurs des autres participants */
+.cursor { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; z-index: 1000; }
+.cursor span {
+  position: absolute; left: 14px; top: 16px; color: #fff; font-size: 11.5px; font-weight: 600;
+  padding: 3px 8px; border-radius: 10px; white-space: nowrap;
+}
+
+/* ---- Inspecteur : points de couleur des ports */
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dot.hollow { border: 2.5px solid; background: var(--card); }

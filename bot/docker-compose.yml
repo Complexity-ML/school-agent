@@ -1,0 +1,16 @@
+# Local test server (Paper, offline mode, peaceful). Running it means you accept the
+# Minecraft EULA: https://aka.ms/MinecraftEULA
+services:
+  minecraft:
+    image: itzg/minecraft-server
+    ports:
+      - "25565:25565"
+    environment:
+      EULA: "TRUE"
+      TYPE: PAPER
+      VERSION: "1.21.4"
+      ONLINE_MODE: "FALSE"
+      DIFFICULTY: peaceful
+      MODE: survival
+    volumes:
+      - ./data:/data

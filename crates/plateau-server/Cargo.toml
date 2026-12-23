@@ -1,0 +1,43 @@
+[package]
+name = "plateau-server"
+description = "Plateau: serveur Axum (API, synchro Yjs, persistance Postgres)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plateau-core = { path = "../plateau-core" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow = "1"
+axum = { version = "0.8", features = ["ws", "macros"] }
+futures = "0.3"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "mysql", "uuid", "chrono", "migrate", "macros", "json"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.7", features = ["cors", "fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+yrs = { version = "0.28", features = ["sync"] }
+temporalio-sdk = "1.4"
+temporalio-client = "1.4"
+temporalio-macros = "1.4"
+temporalio-common = "1.4"
+temporalio-workflow = "1.4"
+rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "transport-streamable-http-server", "transport-streamable-http-client-reqwest", "base64"] }
+argon2 = "0.6"
+sha2 = "0.11.3"
+rand = "0.10.5"
+base64 = "0.23.1"
+schemars = "1"
+
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+subtle = "2"
+serde_urlencoded = "0.7"
+chacha20poly1305 = "0.10"
+croner = "5.0.2"
+chrono-tz = "0.10.4"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "rustls-native-certs", "ring"] }
+rusty-s3 = "0.12.0"
+regex = "1"

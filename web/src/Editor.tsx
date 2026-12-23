@@ -1,0 +1,813 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  ViewportPortal,
+  useReactFlow,
+  useViewport,
+  type Connection,
+  type EdgeChangeset,
+  type Node,
+  type NodeChangeset,
+} from "@xyflow/react";
+import { ArrowLeftIcon, LayoutGridIcon, PlayIcon, PlusIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { useTheme } from "next-themes";
+import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { api, euro, type Palette, type SourceCard, type Catalog, type Project } from "./api";
+import { CanvasDoc, newId, useConnected, usePeers, useYMap, useYRecord, type BoundsLive, type CardLive, type RunEntry, type WireLive } from "./collab";
+import { payloadOf } from "./bindings";
+import { TypedEdgeView, type TypedEdge } from "./edges";
+import { FAMILY_COLOR, Icon, operationIcon, serviceIcon } from "./icons";
+import { CardInspector, ZoneInspector } from "./Inspector";
+import { CardNodeView, ZoneNodeView, type CardNode, type ZoneNode } from "./nodes";
+import type { CardInstance } from "./types/generated/CardInstance";
+import type { CardKind } from "./types/generated/CardKind";
+import type { Wire } from "./types/generated/Wire";
+import type { CostEstimate } from "./types/generated/CostEstimate";
+import type { WireCheck } from "./types/generated/WireCheck";
+import { groupColumns, subscriptions, zoneActivity } from "./zones";
+import type { Zone } from "./types/generated/Zone";
+
+/** En dessous de ce zoom, le canevas passe au niveau « Zones ». */
+const ZONES_LEVEL_ZOOM = 0.4;
+/** Durée pendant laquelle un fil montre ses paquets après le passage de données. */
+const PACKET_MS = 2600;
+
+const nodeTypes = { card: CardNodeView, zone: ZoneNodeView };
+
+/** Carte d'un type retiré de Plateau : affichée telle quelle pour pouvoir la supprimer. */
+function removedKind(id: string, wires: Wire[]): CardKind {
+  const ports = (list: string[]) => [...new Set(list)].map((p) => ({ id: p, label: p, port_type: "event" as const }));
+  return {
+    id: "removed",
+    family: "logic",
+    label: "Carte retirée · à supprimer",
+    description: "Ce type de carte n’existe plus dans Plateau.",
+    icon: "flow",
+    inputs: ports(wires.filter((w) => w.target === id).map((w) => w.targetPort)),
+    outputs: ports(wires.filter((w) => w.source === id).map((w) => w.sourcePort)),
+    config: [],
+    cost: { base_monthly_eur: 0, per_1k_runs_eur: 0, per_gb_month_eur: 0 },
+    writes_externally: false,
+    beta: false,
+  };
+}
+const edgeTypes = { typed: TypedEdgeView };
+
+type AnyNode = CardNode | ZoneNode;
+
+export function Editor({ projectId }: { projectId: string }) {
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cd, setCd] = useState<CanvasDoc | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.catalog(), api.project(projectId)])
+      .then(([c, p]) => {
+        setCatalog(c);
+        setProject(p);
+      })
+      .catch((e) => setError(String(e)));
+  }, [projectId]);
+
+  useEffect(() => {
+    const doc = new CanvasDoc(projectId);
+    setCd(doc);
+    return () => doc.destroy();
+  }, [projectId]);
+
+  if (error)
+    return (
+      <div className="mx-auto max-w-lg p-10">
+        <Alert variant="destructive">
+          <AlertTitle>Impossible d'ouvrir le projet</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+        <Button variant="outline" className="mt-4" asChild>
+          <a href="#/">
+            <ArrowLeftIcon /> Mes projets
+          </a>
+        </Button>
+      </div>
+    );
+  if (!catalog || !project || !cd) return <div className="p-10 text-center text-sm text-muted-foreground">Chargement du canevas…</div>;
+  return (
+    <ReactFlowProvider>
+      <Canvas cd={cd} catalog={catalog} project={project} setProject={setProject} />
+    </ReactFlowProvider>
+  );
+}
+
+function Canvas({
+  cd,
+  catalog,
+  project,
+  setProject,
+}: {
+  cd: CanvasDoc;
+  catalog: Catalog;
+  project: Project;
+  setProject: (p: Project) => void;
+}) {
+  const [palette,setPalette]=useState<Palette>();
+  const [search,setSearch]=useState("");
+  useEffect(()=>{
+    let active=true;
+    const load=()=>api.palette(project.id).then(p=>{if(active)setPalette(p)}).catch(()=>{if(active)setPalette(undefined)});
+    void load();
+    const timer=setInterval(load,15000);
+    window.addEventListener("focus",load);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener("focus",load)};
+  },[project.id,project.betaBounded]);
+  const matches=(text:string)=>text.toLowerCase().includes(search.trim().toLowerCase());
+  const available=catalog.cards.filter(k=>palette?.builtins.includes(k.id) && matches(k.label));
+  const readonly = project.role === "reader";
+  const cards = useYMap(cd.cards);
+  const wires = useYMap(cd.wires);
+  const zones = useYMap(cd.zones);
+  const live = useYRecord(cd.live);
+  const runsLive = useYRecord(cd.runs);
+  const proposals = useYMap(cd.proposals);
+  const pending = useMemo(() => proposals.filter((p) => p.status === "pending").sort((a, b) => a.at - b.at), [proposals]);
+  const peers = usePeers(cd);
+  const connected = useConnected(cd);
+  const rf = useReactFlow<AnyNode, TypedEdge>();
+  const { zoom } = useViewport();
+  const level: "zones" | "cards" = zoom < ZONES_LEVEL_ZOOM ? "zones" : "cards";
+
+  const [runs, setRuns] = useState(10_000);
+  const [cost, setCost] = useState<CostEstimate | null>(null);
+  const { resolvedTheme } = useTheme();
+  const dark = resolvedTheme === "dark";
+
+  // ---- Exécution : horloge locale pour faire vivre les paquets sur les fils.
+  const [now, setNow] = useState(() => Date.now());
+  const lastPacket = useMemo(() => {
+    let m = 0;
+    for (const [k, v] of Object.entries(live)) if (k.startsWith("wire:") && v) m = Math.max(m, (v as WireLive).at);
+    return m;
+  }, [live]);
+  useEffect(() => {
+    if (Date.now() - lastPacket > PACKET_MS) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [lastPacket, now]);
+
+  const [engineReady, setEngineReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    api.engine().then((e) => setEngineReady(e.ready)).catch(() => setEngineReady(false));
+  }, []);
+
+  const activeRuns = useMemo(
+    () => Object.entries(runsLive).filter(([, r]) => r && (r as RunEntry).status === "running") as [string, RunEntry][],
+    [runsLive],
+  );
+  const activity = useMemo(() => new Map(zones.map(z => [z.id, zoneActivity(z, cards, live, runsLive)])), [zones, cards, live, runsLive]);
+  const links = useMemo(() => [...wires, ...subscriptions(zones, cards, wires)], [zones, cards, wires]);
+
+  const fail = useCallback((e: unknown) => toast.error(e instanceof Error ? e.message : String(e)), []);
+  const notify = useCallback((text: string) => toast.warning(text), []);
+
+  const run = useCallback(
+    async (triggerId: string) => {
+      const card = cd.cards.get(triggerId);
+      if (!card) return;
+      let payload: unknown;
+      try {
+        payload = payloadOf(card);
+      } catch {
+        notify("Les données d'essai du déclencheur ne sont pas du JSON valide.");
+        return;
+      }
+      try {
+        await api.startRun(project.id, triggerId, payload);
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [cd, project.id, fail, notify],
+  );
+
+  const decide = useCallback(
+    (cardId: string, runId: string, approved: boolean) => api.decide(project.id, runId, cardId, approved).catch(fail),
+    [project.id, fail],
+  );
+  const stop = useCallback((zoneId?: string) => api.stop(project.id, zoneId).catch(fail), [project.id, fail]);
+
+  const toggleBeta = async () => {
+    try {
+      setProject(await api.patchProject(project.id, { betaBounded: !project.betaBounded }));
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const kindOf = useCallback((id: string) => catalog.cards.find((c) => c.id === id), [catalog]);
+  const portType = useCallback(
+    (cardId: string, portId: string, dir: "in" | "out") => {
+      const card = cd.cards.get(cardId);
+      const kind = card && kindOf(card.kind);
+      const ports = dir === "in" ? kind?.inputs : kind?.outputs;
+      return ports?.find((p) => p.id === portId)?.port_type;
+    },
+    [cd, kindOf],
+  );
+  const colorOf = useCallback((t?: string) => catalog.portTypes.find((p) => p.id === t)?.color ?? "#999", [catalog]);
+
+  // ---- Coûts : calculés par le serveur Rust (source de vérité), rafraîchis après chaque modification.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.cost(project.id, runs).then(setCost).catch(() => {});
+    }, 700);
+    return () => clearTimeout(t);
+  }, [cards, runs, project.id]);
+
+  const onZoneResize = useCallback(
+    (id: string, r: { x: number; y: number; width: number; height: number }) =>
+      cd.patchZone(id, { x: r.x, y: r.y, width: r.width, height: r.height }),
+    [cd],
+  );
+
+  // ---- Nœuds React Flow dérivés du document Yjs (on garde sélection et mesures locales).
+  const [nodes, setNodes] = useState<AnyNode[]>([]);
+  useEffect(() => {
+    setNodes((prev) => {
+      const old = new Map(prev.map((n) => [n.id, n]));
+      const keep = (n: AnyNode): AnyNode => {
+        const o = old.get(n.id);
+        return o ? ({ ...n, selected: o.selected, measured: o.measured } as AnyNode) : n;
+      };
+      const zoneNodes: ZoneNode[] = zones.map((z) => ({
+        id: z.id,
+        type: "zone",
+        position: { x: z.x, y: z.y },
+        width: z.width,
+        height: z.height,
+        zIndex: -1,
+        dragHandle: level === "cards" ? ".zone-head" : undefined,
+        data: {
+          zone: z,
+          summary: level === "zones",
+          cost: cost?.perZone[z.id],
+          activity: activity.get(z.id)!,
+          onStop: readonly ? undefined : stop,
+          onResize: onZoneResize,
+        },
+      }));
+      const cardNodes: CardNode[] = cards.flatMap((c) => {
+        const kind = kindOf(c.kind) ?? removedKind(c.id, [...cd.wires.values()]);
+        return [
+          {
+            id: c.id,
+            type: "card" as const,
+            position: { x: c.x, y: c.y },
+            hidden: level === "zones" && !!c.zoneId,
+            data: {
+              card: c,
+              kind,
+              cost: cost?.perCard[c.id],
+              portColor: catalog.portTypes,
+              live: (live[`card:${c.id}`] ?? undefined) as CardLive | undefined,
+              bounds: (live[`bounds:${c.id}`] ?? undefined) as BoundsLive | undefined,
+              onDecide: readonly ? undefined : decide,
+            },
+          },
+        ];
+      });
+      return [...zoneNodes, ...cardNodes].map(keep);
+    });
+  }, [cd, cards, zones, level, cost, activity, kindOf, catalog, onZoneResize, live, decide, stop, readonly]);
+
+  // ---- Fils : au niveau Zones, les fils entre zones se fondent en un faisceau.
+  const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
+  const edges: TypedEdge[] = useMemo(() => {
+    const packet = (id: string) => {
+      const l = live[`wire:${id}`] as WireLive | undefined;
+      return l && now - l.at < PACKET_MS ? l : undefined;
+    };
+    if (level === "cards") {
+      return links.map((w) => ({
+        selectable: !w.id.startsWith("listen:"),
+        deletable: !w.id.startsWith("listen:"),
+        id: w.id,
+        type: "typed" as const,
+        source: w.source,
+        sourceHandle: w.sourcePort,
+        target: w.target,
+        targetHandle: w.targetPort,
+        selected: selectedEdges.has(w.id),
+        data: { subscription: w.id.startsWith("listen:"), color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), items: packet(w.id)?.items },
+      }));
+    }
+    const zoneOf = new Map(cards.map((c) => [c.id, c.zoneId]));
+    const bundles = new Map<string, TypedEdge>();
+    for (const w of links) {
+      const zs = zoneOf.get(w.source);
+      const zt = zoneOf.get(w.target);
+      const s = zs ?? w.source;
+      const t = zt ?? w.target;
+      if (s === t) continue;
+      const key = `bundle:${s}->${t}`;
+      const b = bundles.get(key);
+      if (b) {
+        b.data!.bundle! += 1;
+        if (packet(w.id)) b.data!.live = true;
+        continue;
+      }
+      bundles.set(key, {
+        id: key,
+        type: "typed",
+        source: s,
+        sourceHandle: zs ? "out" : w.sourcePort,
+        target: t,
+        targetHandle: zt ? "in" : w.targetPort,
+        selectable: false,
+        data: { subscription: w.id.startsWith("listen:"), color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), bundle: 1 },
+      });
+    }
+    return [...bundles.values()];
+  }, [level, links, cards, selectedEdges, live, now, colorOf, portType]);
+
+  // ---- Changements venant de React Flow -> document Yjs.
+  const onNodesChange = useCallback(
+    (changes: NodeChangeset<AnyNode>) => {
+      setNodes((nds) => changes.applyTo(nds));
+      cd.transact(() => {
+        for (const ch of changes) {
+          if (ch.type === "position" && ch.position) {
+            const zone = cd.zones.get(ch.id);
+            if (zone) {
+              const dx = ch.position.x - zone.x;
+              const dy = ch.position.y - zone.y;
+              cd.patchZone(ch.id, { x: ch.position.x, y: ch.position.y });
+              // Déplacer une zone déplace ses cartes (pas quand on la redimensionne).
+              if (ch.dragging)
+                for (const c of cd.cards.values()) if (c.zoneId === ch.id) cd.patchCard(c.id, { x: c.x + dx, y: c.y + dy });
+            } else {
+              cd.patchCard(ch.id, { x: ch.position.x, y: ch.position.y });
+            }
+          } else if (ch.type === "remove") {
+            if (cd.zones.has(ch.id)) cd.removeZone(ch.id);
+            else cd.removeCard(ch.id);
+          }
+        }
+      });
+    },
+    [cd],
+  );
+
+  const onEdgesChange = useCallback(
+    (changes: EdgeChangeset<TypedEdge>) => {
+      for (const ch of changes) {
+        if (ch.type === "select")
+          setSelectedEdges((s) => {
+            const n = new Set(s);
+            if (ch.selected) n.add(ch.id);
+            else n.delete(ch.id);
+            return n;
+          });
+        else if (ch.type === "remove") cd.wires.delete(ch.id);
+      }
+    },
+    [cd],
+  );
+
+  // Une carte lâchée dans une zone en devient membre.
+  const onNodeDragStop = useCallback(
+    (_: unknown, node: Node) => {
+      if (node.type !== "card") return;
+      const w = node.measured?.width ?? 200;
+      const h = node.measured?.height ?? 70;
+      const cx = node.position.x + w / 2;
+      const cy = node.position.y + h / 2;
+      const zone = Array.from(cd.zones.values()).find((z) => cx >= z.x && cx <= z.x + z.width && cy >= z.y && cy <= z.y + z.height);
+      const card = cd.cards.get(node.id);
+      if (card && card.zoneId !== zone?.id) {
+        if (card.zoneId && cd.zones.get(card.zoneId)?.entryCard === card.id) cd.patchZone(card.zoneId,{entryCard:""});
+        cd.patchCard(node.id, { zoneId: zone?.id });
+      }
+    },
+    [cd],
+  );
+
+  // ---- Fils typés : le serveur dit si c'est compatible et propose une carte pont.
+  const addWire = useCallback(
+    (source: string, sourcePort: string, target: string, targetPort: string) => {
+      const owner = cd.cards.get(target)?.zoneId;
+      if (owner && cd.zones.get(owner)?.entryCard === target) {
+        notify("Cette entrée écoute déjà un événement. Retirez l’abonnement dans la zone.");
+        return;
+      }
+      const id = `w_${source}_${sourcePort}_${target}_${targetPort}`;
+      cd.wires.set(id, { id, source, sourcePort, target, targetPort });
+    },
+    [cd, notify],
+  );
+
+  const insertBridge = useCallback(
+    (conn: Connection, bridgeKind: string) => {
+      const kind = kindOf(bridgeKind);
+      const s = cd.cards.get(conn.source);
+      const t = cd.cards.get(conn.target);
+      const from = portType(conn.source, conn.sourceHandle!, "out");
+      const to = portType(conn.target, conn.targetHandle!, "in");
+      if (!kind || !s || !t) return;
+      const inPort = kind.inputs.find((p) => p.port_type === from);
+      const outPort = kind.outputs.find((p) => p.port_type === to);
+      if (!inPort || !outPort) return;
+      const id = newId("c");
+      cd.transact(() => {
+        cd.cards.set(id, {
+          id,
+          kind: kind.id,
+          label: kind.label,
+          x: (s.x + t.x) / 2,
+          y: (s.y + t.y) / 2 + 90,
+          zoneId: t.zoneId,
+          config: {},
+        });
+        addWire(conn.source, conn.sourceHandle!, id, inPort.id);
+        addWire(id, outPort.id, conn.target, conn.targetHandle!);
+      });
+    },
+    [cd, kindOf, portType, addWire],
+  );
+
+  const onConnect = useCallback(
+    async (conn: Connection) => {
+      if (!conn.sourceHandle || !conn.targetHandle || conn.source === conn.target) return;
+      if (!cd.cards.has(conn.source) || !cd.cards.has(conn.target)) return;
+      const from = portType(conn.source, conn.sourceHandle, "out");
+      const to = portType(conn.target, conn.targetHandle, "in");
+      if (!from || !to) return;
+      const check: WireCheck = await fetch(`/api/wires/check?from=${from}&to=${to}`).then((r) => r.json());
+      if (check.status === "ok") {
+        addWire(conn.source, conn.sourceHandle, conn.target, conn.targetHandle);
+        return;
+      }
+      const bridge = check.bridge && palette?.builtins.includes(check.bridge) ? kindOf(check.bridge) : undefined;
+      toast.warning(check.reason, {
+        duration: bridge ? 12_000 : undefined,
+        action: bridge ? { label: `Insérer « ${bridge.label} »`, onClick: () => insertBridge(conn, bridge.id) } : undefined,
+      });
+    },
+    [cd, portType, addWire, kindOf, insertBridge, palette],
+  );
+
+  // ---- Ajout de cartes et de zones au centre de la vue.
+  const wrapper = useRef<HTMLDivElement>(null);
+  const viewCenter = () => {
+    const r = wrapper.current!.getBoundingClientRect();
+    return rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  };
+  const addCard = (kindId: string,source?:SourceCard) => {
+    const kind = kindOf(kindId)!;
+    const p = viewCenter();
+    const jitter = () => Math.round((Math.random() - 0.5) * 80);
+    const id = newId("c");
+    const card: CardInstance = { id, kind: kindId, label: source?.label ?? kind.label, x: p.x - 100 + jitter() + (cd.cards.size % 5) * 40, y: p.y - 35 + jitter() + (cd.cards.size % 5) * 110, config: source?.config ?? {} };
+    const zone = Array.from(cd.zones.values()).find((z) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height);
+    if (zone) card.zoneId = zone.id;
+    cd.cards.set(id, card);
+  };
+  const addZone = () => {
+    const p = viewCenter();
+    const id = newId("z");
+    const z: Zone = { id, label: "Nouvelle zone", x: p.x - 200, y: p.y - 130, width: 400, height: 260, color: "#F1EFE8" };
+    cd.zones.set(id, z);
+  };
+
+  const organize = () => {
+    if (cd.zones.size || !cd.cards.size) return;
+    const groups = groupColumns(Array.from(cd.cards.values()), id=>kindOf(id)?.family);
+    cd.transact(()=>{
+      for(const group of groups) {
+        const id=newId("z");
+        const x=group.cards[0].x-24;
+        const y=Math.min(...group.cards.map(c=>c.y))-78;
+        const bottom=Math.max(...group.cards.map(c=>c.y+(rf.getNode(c.id)?.measured?.height ?? 110)));
+        cd.zones.set(id,{id,label:group.label,color:group.color,x,y,width:group.right+24-x,height:Math.max(260,bottom+36-y)});
+        for(const c of group.cards) cd.patchCard(c.id,{zoneId:id});
+      }
+    });
+    requestAnimationFrame(()=>rf.fitView({padding:0.1,duration:300}));
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    cd.setCursor(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  };
+
+  const selectedNode = nodes.find((n) => n.selected);
+  const selectedCard = selectedNode?.type === "card" ? cards.find((c) => c.id === selectedNode.id) : undefined;
+  const selectedZone = selectedNode?.type === "zone" ? zones.find((z) => z.id === selectedNode.id) : undefined;
+
+  const triggerToRun = () => {
+    const triggers = cards.filter((c) => kindOf(c.kind)?.family === "trigger");
+    const local = triggers.filter((c) => selectedZone && c.zoneId === selectedZone.id);
+    const chosen =
+      selectedCard && kindOf(selectedCard.kind)?.family === "trigger"
+        ? selectedCard
+        : local.length === 1
+          ? local[0]
+          : triggers.length === 1
+            ? triggers[0]
+            : undefined;
+    if (chosen) run(chosen.id);
+    else notify(triggers.length ? "Sélectionnez le déclencheur à exécuter." : "Ajoutez un déclencheur pour exécuter le flux.");
+  };
+
+  return (
+    <div className="flex h-svh flex-col bg-background text-foreground">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-3">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" asChild>
+              <a href="#/" aria-label="Retour à mes projets">
+                <ArrowLeftIcon />
+              </a>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Mes projets</TooltipContent>
+        </Tooltip>
+        <Breadcrumb className="min-w-0">
+          <BreadcrumbList className="flex-nowrap">
+            <BreadcrumbItem className="hidden md:inline-flex">
+              <BreadcrumbLink href="#/">Projets</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator className="hidden md:inline-flex" />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbPage className="truncate font-medium">{project.name}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        {readonly && <Badge variant="secondary">Lecture seule</Badge>}
+        <Tabs
+          value={level}
+          onValueChange={(v) => (v === "zones" ? rf.fitView({ maxZoom: 0.35, duration: 300 }) : rf.zoomTo(1, { duration: 300 }))}
+        >
+          <TabsList>
+            <TabsTrigger value="zones">Zones</TabsTrigger>
+            <TabsTrigger value="cards">Cartes</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex-1" />
+        <Badge variant="outline" className={connected ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+          <span className={`size-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-destructive"}`} />
+          {connected ? "Synchronisé" : "Hors ligne"}
+        </Badge>
+        <div className="hidden -space-x-2 lg:flex">
+          {[{ clientId: -1, name: cd.user.name + " (vous)", color: cd.user.color }, ...peers].map((p) => (
+            <Tooltip key={p.clientId}>
+              <TooltipTrigger asChild>
+                <Avatar className="size-7 ring-2 ring-background">
+                  <AvatarFallback className="text-[11px] font-semibold text-white" style={{ background: p.color }}>
+                    {p.name.slice(0, 1).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+              </TooltipTrigger>
+              <TooltipContent>{p.name}</TooltipContent>
+            </Tooltip>
+          ))}
+        </div>
+        <Separator orientation="vertical" className="hidden h-6 xl:block" />
+        <div className="hidden items-center gap-2 xl:flex" title="Volume d'exécutions utilisé pour l'estimation">
+          <Input
+            type="number"
+            min={0}
+            step={1000}
+            value={runs}
+            onChange={(e) => setRuns(Math.max(0, Number(e.target.value)))}
+            className="h-8 w-24"
+            aria-label="Exécutions par mois"
+          />
+          <span className="text-xs whitespace-nowrap text-muted-foreground">exéc./mois</span>
+        </div>
+        <div className="flex flex-col leading-tight">
+          <span className="text-[11px] text-muted-foreground">Coût estimé</span>
+          <span className="font-mono text-sm font-semibold text-amber-700 dark:text-amber-400">≈ {cost ? euro(cost.totalMonthlyEur) : "…"}/mois</span>
+        </div>
+        {!readonly && (
+          <>
+            <Separator orientation="vertical" className="h-6" />
+            <div className="flex items-center gap-2" title="Cartes de commande, Bornes et Vérification : séquences validées par paliers">
+              <Switch id="beta-bounded" checked={project.betaBounded} onCheckedChange={toggleBeta} />
+              <Label htmlFor="beta-bounded" className="hidden text-xs whitespace-nowrap 2xl:inline">
+                Automatisation bornée
+              </Label>
+              <Badge variant="outline" className="border-rose-300 text-rose-700 dark:border-rose-800 dark:text-rose-300">
+                bêta
+              </Badge>
+            </div>
+            {activeRuns.length > 0 && (
+              <Button variant="destructive" onClick={() => stop()} title="Arrêter toutes les exécutions en cours du projet">
+                <SquareIcon /> Tout arrêter ({activeRuns.length})
+              </Button>
+            )}
+            <Button
+              disabled={engineReady === false}
+              onClick={triggerToRun}
+              title={engineReady === false ? "Le moteur d'exécution (Temporal) n'est pas connecté" : "Exécuter le flux depuis le déclencheur"}
+            >
+              <PlayIcon /> Exécuter
+            </Button>
+            <Button variant="outline" disabled title="Plan de déploiement OpenTofu : semaines 9 à 12">
+              Déployer
+            </Button>
+          </>
+        )}
+        <ThemeToggle />
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {!readonly && (
+          <aside className="flex w-56 shrink-0 flex-col border-r bg-sidebar">
+            <div className="grid gap-1.5 border-b p-2">
+              <Button variant="outline" size="sm" onClick={addZone} className="justify-start">
+                <PlusIcon /> Zone
+              </Button>
+              {!zones.length && cards.length > 0 && (
+                <Button variant="outline" size="sm" onClick={organize} className="justify-start" title="Regrouper les cartes en place, sans modifier les fils">
+                  <LayoutGridIcon /> Organiser en zones
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" asChild className="justify-start text-muted-foreground">
+                <a href={"#/services/" + project.id}>
+                  <ServerIcon /> Services
+                </a>
+              </Button>
+              <Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher une carte" aria-label="Rechercher une carte" className="h-8"/>
+            </div>
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="p-2">
+                {palette?.sources.length===0 && <div className="mb-3 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                  Aucun service associé
+                  <a className="mt-2 block font-medium text-foreground underline" href={"#/services/"+project.id}>Associer un service</a>
+                </div>}
+                {!palette && <p className="p-2 text-xs text-muted-foreground">Palette indisponible · actualisation automatique</p>}
+                {palette?.sources.map(source=><div className="mb-3" key={source.id}>
+                  <div className="flex items-center gap-1.5 px-2 pt-2 text-xs font-semibold"><Icon name={serviceIcon(source.kind)} size={13}/>{source.name}</div>
+                  {source.error && <p className="p-2 text-xs text-destructive">{source.error}</p>}
+                  {source.cards.filter(c=>matches(c.label+" "+source.name)).slice(0,100).map(c=>
+                    <Button key={c.config.capabilityId} disabled={!c.kind} variant="ghost" className="h-auto w-full justify-start px-2 py-2" onClick={()=>addCard(c.kind,c)} title={c.config.capabilityId}>
+                      <span className="card-icon" style={{background:operationIcon(c.config.capabilityId,c.access).color}}><Icon name={operationIcon(c.config.capabilityId,c.access).icon} size={12} color="#fff"/></span><span className="min-w-0 text-left"><span className="block truncate">{c.label}</span>
+                      <span className="block truncate text-[11px] font-normal text-muted-foreground">{c.kind==="source_event"&&!palette.inbound?"Événement · test manuel":c.mode}</span></span>
+                    </Button>)}
+                  {source.cards.length>100 && <div className="p-2 text-xs text-muted-foreground">100 résultats maximum. Affinez la recherche.</div>}
+                </div>)}
+                {catalog.families
+                  .filter(f=>available.some(c=>c.family===f.id))
+                  .map((f) => (
+                    <div key={f.id} className="mb-2">
+                      <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR[f.id] }}>
+                        {f.label}
+                      </div>
+                      {available
+                        .filter((c) => c.family === f.id && (project.betaBounded || !c.beta))
+                        .map((c) => (
+                          <Button
+                            key={c.id}
+                            variant="ghost"
+                            size="sm"
+                            className="w-full justify-start font-normal"
+                            onClick={() => addCard(c.id)}
+                            title={c.description}
+                          >
+                            <span className="card-icon" style={{ background: FAMILY_COLOR[c.family] }}>
+                              <Icon name={c.icon} size={12} color="#fff" />
+                            </span>
+                            <span className="truncate">{c.label}</span>
+                          </Button>
+                        ))}
+                    </div>
+                  ))}
+                <Separator className="my-2" />
+                <div className="grid gap-1 px-2 pb-2 text-xs text-muted-foreground">
+                  {catalog.portTypes.map((p) => (
+                    <div key={p.id} className="flex items-center gap-2">
+                      <span className="inline-block h-[3px] w-4 rounded" style={{ background: p.color }} /> {p.label}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </ScrollArea>
+          </aside>
+        )}
+
+        <div className="flow relative flex-1" ref={wrapper} onPointerMove={onPointerMove} onPointerLeave={() => cd.setCursor(null)}>
+          <ReactFlow<AnyNode, TypedEdge>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            nodesDraggable={!readonly}
+            nodesConnectable={!readonly}
+            elementsSelectable={!readonly}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodeDragStop={onNodeDragStop}
+            onConnect={readonly ? undefined : onConnect}
+            fitView
+            // À l'ouverture on reste au niveau Cartes, même si tout ne tient pas à l'écran.
+            fitViewOptions={{ padding: 0.2, minZoom: 0.45, maxZoom: 1 }}
+            minZoom={0.15}
+            maxZoom={2}
+            deleteKeyCode={readonly ? null : ["Backspace", "Delete"]}
+            // Une zone sélectionnée ne doit pas passer au-dessus de ses cartes.
+            elevateNodesOnSelect={false}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color={dark ? "#3f3f46" : "#d4d4d8"} bgColor={dark ? "#121214" : "#fafaf9"} />
+            <Controls showInteractive={false} />
+            <MiniMap
+              pannable
+              zoomable
+              bgColor={dark ? "#18181b" : "#ffffff"}
+              maskColor={dark ? "rgba(9,9,11,0.6)" : "rgba(244,244,245,0.6)"}
+              nodeColor={(n) => (n.type === "zone" ? (dark ? "#27272a" : (n as ZoneNode).data.zone.color) : dark ? "#a1a1aa" : "#27272a")}
+            />
+            <ViewportPortal>
+              {peers
+                .filter((p) => p.cursor)
+                .map((p) => (
+                  <div key={p.clientId} className="cursor" style={{ transform: `translate(${p.cursor!.x}px, ${p.cursor!.y}px) scale(${1 / zoom})` }}>
+                    <svg width="18" height="18" viewBox="0 0 18 18">
+                      <path d="M1 1l6 15 2-6 6-2z" fill={p.color} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+                    </svg>
+                    <span style={{ background: p.color }}>{p.name}</span>
+                  </div>
+                ))}
+            </ViewportPortal>
+          </ReactFlow>
+          {cards.length === 0 && zones.length === 0 && (
+            <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center text-sm text-muted-foreground">
+              {readonly ? "Ce projet est vide." : "Ajoutez une zone ou une carte depuis la palette de gauche."}
+            </div>
+          )}
+          {!readonly && pending.length > 0 && (
+            <div className="absolute top-3 left-1/2 z-10 grid w-[min(520px,90%)] -translate-x-1/2 gap-2">
+              {pending.map((p) => (
+                <Card key={p.id} size="sm" className="shadow-lg ring-violet-400 dark:ring-violet-700">
+                  <CardHeader>
+                    <CardTitle className="text-sm font-normal">
+                      <strong>{p.proposedBy}</strong> propose d'exécuter <strong>« {cd.cards.get(p.trigger)?.label ?? p.trigger} »</strong>
+                    </CardTitle>
+                    <CardDescription>{p.reason}</CardDescription>
+                  </CardHeader>
+                  {!!p.payload && Object.keys(p.payload as object).length > 0 && (
+                    <CardContent>
+                      <pre className="sample">{JSON.stringify(p.payload, null, 2)}</pre>
+                    </CardContent>
+                  )}
+                  <CardFooter className="gap-2">
+                    <Button size="sm" onClick={() => api.decideProposal(project.id, p.id, true).catch(fail)}>
+                      Approuver et exécuter
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => api.decideProposal(project.id, p.id, false).catch(fail)}>
+                      Refuser
+                    </Button>
+                  </CardFooter>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {!readonly && selectedCard && (
+          <CardInspector palette={palette}
+            cd={cd}
+            card={selectedCard}
+            catalog={catalog}
+            cost={cost?.perCard[selectedCard.id]}
+            projectId={project.id}
+            live={live[`card:${selectedCard.id}`] as CardLive | undefined}
+            bounds={live[`bounds:${selectedCard.id}`] as BoundsLive | undefined}
+            run={live[`card:${selectedCard.id}`] ? runsLive[(live[`card:${selectedCard.id}`] as CardLive).runId] : undefined}
+            onRun={run}
+            onError={fail}
+          />
+        )}
+        {!readonly && selectedZone && (
+          <ZoneInspector cd={cd} zone={selectedZone} cost={cost?.perZone[selectedZone.id]} activity={activity.get(selectedZone.id)!} catalog={catalog} onRun={run} onStop={stop} />
+        )}
+      </div>
+    </div>
+  );
+}

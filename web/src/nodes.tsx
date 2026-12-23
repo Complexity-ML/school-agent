@@ -1,0 +1,192 @@
+import { memo } from "react";
+import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
+import { SquareIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { euro, type Catalog } from "./api";
+import { FAMILY_COLOR, Icon, operationIcon } from "./icons";
+import type { CardInstance } from "./types/generated/CardInstance";
+import type { CardKind } from "./types/generated/CardKind";
+import type { ZoneActivity } from "./zones";
+import type { Zone } from "./types/generated/Zone";
+import type { BoundsLive, CardLive } from "./collab";
+
+export type CardNodeData = {
+  card: CardInstance;
+  kind: CardKind;
+  cost?: number;
+  portColor: Catalog["portTypes"];
+  live?: CardLive;
+  bounds?: BoundsLive;
+  onDecide?: (cardId: string, runId: string, approved: boolean) => void;
+};
+export type ZoneNodeData = {
+  zone: Zone;
+  summary: boolean;
+  cost?: number;
+  activity: ZoneActivity;
+  onStop?: (zoneId: string) => void;
+  onResize: (id: string, r: { x: number; y: number; width: number; height: number }) => void;
+};
+
+export const STATUS_LABEL: Record<string, string> = {
+  running: "En cours",
+  ok: "OK",
+  error: "Erreur",
+  incident: "Incident",
+  waiting: "En attente",
+  refused: "Refusé",
+  stopped: "Arrêté",
+  skipped: "Ignoré",
+};
+
+function BoundsView({ card, bounds }: { card: CardInstance; bounds?: BoundsLive }) {
+  const fromConfig = String(card.config.tiers ?? "1, 10, tous")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const tiers = bounds?.tiers?.length ? bounds.tiers : fromConfig;
+  const st = bounds?.state;
+  return (
+    <div className="bounds">
+      <div className="tiers">
+        {tiers.map((t, i) => (
+          <span key={i} className={`tier ${st && st.tier === i ? "on" : ""} ${st && i < st.tier ? "past" : ""}`}>
+            {t}
+          </span>
+        ))}
+      </div>
+      <div className="bounds-stats">
+        <span title="Séquences réussies au total">Confiance {st?.confidence ?? 0}</span>
+        <span className={st?.incidents ? "bad" : ""}>Incidents {st?.incidents ?? 0}</span>
+        {bounds && (
+          <span>
+            {bounds.processed} traités · {bounds.remaining} restants
+          </span>
+        )}
+      </div>
+      {st?.needsApproval && <div className="bounds-human">Validation humaine requise</div>}
+    </div>
+  );
+}
+export type CardNode = Node<CardNodeData, "card">;
+export type ZoneNode = Node<ZoneNodeData, "zone">;
+
+const colorOf = (ports: Catalog["portTypes"], t: string) => ports.find((p) => p.id === t)?.color ?? "#888";
+
+export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
+  const { card, kind, cost, portColor, live, bounds, onDecide } = data;
+  const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
+  const fam = op?.color ?? FAMILY_COLOR[kind.family] ?? "#5E6068";
+  const rows = Math.max(kind.inputs.length, kind.outputs.length, 1);
+  const status = live?.status;
+  return (
+    <div className={`card ${selected ? "selected" : ""} ${status ? "st-" + status : ""}`} style={{ minHeight: 64 + rows * 4 }}>
+      <div className="card-head">
+        <span className="card-icon" style={{ background: fam }}>
+          <Icon name={op?.icon ?? kind.icon} size={14} color="#fff" />
+        </span>
+        <div className="card-titles">
+          <div className="card-title">{card.label}</div>
+          <div className="card-kind">{kind.label}{card.config.receive === true ? " · réception activée" : ""}</div>
+        </div>
+        {kind.writes_externally && (
+          <span className="lock" title="Écrit vers l’extérieur : validation humaine">
+            <Icon name="lock" size={11} />
+          </span>
+        )}
+      </div>
+      {kind.beta && <span className="beta-tag corner">bêta</span>}
+      {cost !== undefined && <div className="card-cost">≈ {euro(cost)}/mois</div>}
+      {kind.id === "bounds" && <BoundsView card={card} bounds={bounds} />}
+      {live && (
+        <div className={`card-status ${status}`} title={live.message}>
+          <strong>{STATUS_LABEL[live.status] ?? live.status}</strong> {live.message}
+        </div>
+      )}
+      {status === "waiting" && live && !live.message.startsWith("Contrôle qualité du lot") && onDecide && (
+        <div className="nodrag mt-2 flex gap-1.5">
+          <Button size="xs" onClick={() => onDecide(card.id, live.runId, true)}>
+            Valider
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => onDecide(card.id, live.runId, false)}>
+            Refuser
+          </Button>
+        </div>
+      )}
+      {kind.inputs.map((p, i) => (
+        <Handle
+          key={p.id}
+          id={p.id}
+          type="target"
+          position={Position.Left}
+          title={`${p.label} (${p.port_type})`}
+          style={{ top: `${((i + 1) / (kind.inputs.length + 1)) * 100}%`, borderColor: colorOf(portColor, p.port_type) }}
+          className="port port-in"
+        />
+      ))}
+      {kind.outputs.map((p, i) => (
+        <Handle
+          key={p.id}
+          id={p.id}
+          type="source"
+          position={Position.Right}
+          title={`${p.label} (${p.port_type})`}
+          style={{ top: `${((i + 1) / (kind.outputs.length + 1)) * 100}%`, background: colorOf(portColor, p.port_type) }}
+          className="port port-out"
+        >
+          {kind.outputs.length > 1 && <span className="port-label">{p.label}</span>}
+        </Handle>
+      ))}
+    </div>
+  );
+});
+
+export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) => {
+  const { zone, summary, cost, activity, onStop, onResize } = data;
+  const { running, state, errors, waiting, members } = activity;
+  const count = members.length;
+  const over = !!zone.monthlyAlert && (cost ?? 0) >= zone.monthlyAlert;
+  return (
+    <div className={`zone ${zone.paused ? "paused" : ""} ${summary ? "summary" : ""} ${selected ? "selected" : ""}`} style={{ "--zone": zone.color } as React.CSSProperties}>
+      {!summary && (
+        <NodeResizer
+          isVisible={!!selected}
+          minWidth={200}
+          minHeight={140}
+          color="var(--foreground)"
+          onResizeEnd={(_, r) => onResize(id, r)}
+        />
+      )}
+      <div className="zone-head">
+        <span className="zone-label">{zone.label}</span>
+        {!summary && <span className={`zone-state ${errors || over ? "alert" : waiting ? "waiting" : ""}`}>{over ? "Seuil atteint" : state}</span>}
+        <span className="zone-right">
+          {onStop && running > 0 && (
+            <Button
+              size="xs"
+              variant="destructive"
+              className="nodrag"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStop(zone.id);
+              }}
+              title="Arrêter les flux entiers dont le plan inclut cette zone"
+            >
+              <SquareIcon /> Arrêter
+            </Button>
+          )}
+          {cost !== undefined && <span className="zone-cost">≈ {euro(cost)}/mois</span>}
+        </span>
+      </div>
+      {summary && (
+        <div className="zone-summary">
+          <div>{count} carte{count > 1 ? "s" : ""}</div>
+          <div className={running ? "health busy" : "health"}>{state}{over ? " · Seuil atteint" : ""}</div>
+        </div>
+      )}
+      {/* Toujours rendues pour que React Flow les mesure ; visibles seulement au niveau Zones. */}
+      <Handle type="target" position={Position.Left} id="in" isConnectable={false} className={`port zone-port ${summary ? "" : "off"}`} />
+      <Handle type="source" position={Position.Right} id="out" isConnectable={false} className={`port zone-port ${summary ? "" : "off"}`} />
+    </div>
+  );
+});

@@ -1,5 +1,7 @@
-node_modules/
+/target
 .env
-data/
+node_modules/
 *.log
-agents/
+bot/.env
+bot/data/
+bot/agents/
