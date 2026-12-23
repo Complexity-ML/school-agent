@@ -127,3 +127,11 @@ test("detach() leaves the hub without an agent until the bot connects again", as
   assert.equal(result.ok, false);
   assert.match(result.result, /not connected/);
 });
+
+test("useTool() returns the bot's state after the tool, for the cards' conditions", async () => {
+  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  hub.attach(controllableAgent(), {}, { ping: async () => true, state: () => ({ inventory: { oak_log: 3 }, health: 20 }) });
+  const { ok, state } = await hub.useTool("me", "dig_block", { block: "oak_log" });
+  assert.equal(ok, true);
+  assert.deepEqual(state, { inventory: { oak_log: 3 }, health: 20 });
+});

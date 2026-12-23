@@ -69,22 +69,27 @@ pub fn eval_rule(rule: &str, input: &Value) -> Result<bool, String> {
     let (left, rest) = rule.split_at(pos);
     let op = ["==", "!=", ">=", "<=", ">", "<"].into_iter()
         .find(|op| rest.starts_with(op)).ok_or("Comparateur inconnu")?;
-    let read = |key: &str| {
-        if key == "input" { return Ok(input); }
-        super::dynamic::at(input, key.strip_prefix("input.").unwrap_or(key))
-            .ok_or_else(|| format!("Champ absent : {key}"))
+    // Le bot ne liste que ce qu'il porte : un objet absent de son inventaire en compte 0.
+    let zero = json!(0);
+    let read = |key: &str| -> Result<Value, String> {
+        if key == "input" { return Ok(input.clone()); }
+        let path = key.strip_prefix("input.").unwrap_or(key);
+        if let Some(v) = super::dynamic::at(input, path) { return Ok(v.clone()); }
+        let item = path.strip_prefix("inventory.").filter(|i| !i.contains('.'));
+        if item.is_some() && input.get("inventory").is_some_and(Value::is_object) { return Ok(zero.clone()); }
+        Err(format!("Champ absent : {key}"))
     };
     let cur = read(left.trim())?;
     let right = rest[op.len()..].trim();
     if right.is_empty() { return Err("Valeur de comparaison absente".into()); }
-    let expected = if right.starts_with("input.") { read(right)?.clone() } else {
+    let expected = if right.starts_with("input.") { read(right)? } else {
         serde_json::from_str(right).unwrap_or_else(|_| json!(right))
     };
-    if op == "==" { return Ok(cur == &expected); }
-    if op == "!=" { return Ok(cur != &expected); }
+    if op == "==" { return Ok(cur == expected); }
+    if op == "!=" { return Ok(cur != expected); }
     let number = |v:&Value| v.as_f64().or_else(||v.as_str()?.parse::<f64>().ok())
         .filter(|n| n.is_finite()).ok_or("Deux nombres sont attendus");
-    let (a,b) = (number(cur)?,number(&expected)?);
+    let (a,b) = (number(&cur)?,number(&expected)?);
     Ok(match op { ">" => a>b, "<" => a<b, ">=" => a>=b, _ => a<=b })
 }
 

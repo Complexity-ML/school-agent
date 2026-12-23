@@ -10,7 +10,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { serverReady, startReflexes } from "./bot/survival.js";
+import { botState, serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 
@@ -89,7 +89,7 @@ function connect() {
       gate,
       log: (line) => console.log(`  ${line}`),
     });
-    hub.attach(agent, executors, { ping: () => serverReady(bot) });
+    hub.attach(agent, executors, { ping: () => serverReady(bot), state: () => botState(bot) });
     const health = startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
     release.push(health.stop);
     console.log(`Connected as ${bot.username}.`);

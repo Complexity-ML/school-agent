@@ -103,6 +103,17 @@ export function inventoryCounts(bot) {
   return counts;
 }
 
+// The bot after an action, as data a card condition can test: input.inventory.oak_log < 10.
+export function botState(bot) {
+  const p = bot.entity?.position;
+  return {
+    inventory: Object.fromEntries(inventoryCounts(bot)),
+    health: Math.round(bot.health ?? 0),
+    food: bot.food ?? 0,
+    position: p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null,
+  };
+}
+
 // What the inventory gained since a snapshot, as "3 cobblestone, 2 dirt".
 export function gainedSince(bot, before) {
   return [...inventoryCounts(bot)]

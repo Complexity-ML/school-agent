@@ -49,10 +49,22 @@ async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::
     };
     let text = data.get("result").and_then(Value::as_str).unwrap_or("").to_string();
     if data.get("ok") == Some(&Value::Bool(true)) {
-        Ok(CardOutcome::ok(text.clone(), "out", json!({ "ok": true, "text": text })))
+        Ok(CardOutcome::ok(text.clone(), "out", output(&text, data.get("state"))))
     } else {
         Ok(CardOutcome::error(if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text }))
     }
+}
+
+/// Sortie d'une carte Minecraft : le texte du bot et son état après l'action (inventaire chiffré,
+/// vie, faim, position), pour qu'une carte Condition puisse tester `input.inventory.oak_log < 10`.
+fn output(text: &str, state: Option<&Value>) -> Value {
+    let mut out = json!({ "ok": true, "text": text });
+    if let Some(Value::Object(state)) = state {
+        for (k, v) in state {
+            out[k] = v.clone();
+        }
+    }
+    out
 }
 
 /// Chat avec l'agent du bot : « act » (il agit) ou « program » (il choisit ses outils sans agir).
@@ -136,6 +148,17 @@ pub async fn run(_project: Uuid, card: &CardInstance) -> anyhow::Result<CardOutc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_output_carries_the_bot_state_for_conditions() {
+        let state = json!({ "inventory": { "oak_log": 3 }, "health": 20 });
+        let out = output("Broke 3 oak_log.", Some(&state));
+        assert_eq!(out["text"], "Broke 3 oak_log.");
+        assert!(super::super::cards::eval_rule("input.inventory.oak_log < 10", &out).unwrap());
+        assert!(super::super::cards::eval_rule("input.inventory.cobblestone < 3", &out).unwrap(), "absent de l'inventaire : 0");
+        assert!(super::super::cards::eval_rule("input.health >= 20", &out).unwrap());
+        assert_eq!(output("ok", None), json!({ "ok": true, "text": "ok" }));
+    }
 
     #[test]
     fn palette_cards_exist_in_catalog() {

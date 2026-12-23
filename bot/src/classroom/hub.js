@@ -33,10 +33,12 @@ export class Hub {
   }
 
   // ping() resolves true when the Minecraft server answers (pong).
-  attach(agent, executors, { ping = async () => true } = {}) {
+  // state() describes the bot after an action (inventory counts, health...), for the cards' conditions.
+  attach(agent, executors, { ping = async () => true, state = () => ({}) } = {}) {
     this.agent = agent;
     this.executors = executors;
     this.ping = ping;
+    this.state = state;
     this.emitStatus();
   }
 
@@ -249,7 +251,7 @@ export class Hub {
     const offline = await this.checkPing();
     if (offline) return offline;
     const result = await this.submit(requester, `!${name} ${JSON.stringify(args)}`, { source: "mcp" });
-    return { ok: orderOk(result) && !REFUSED.test(result) && !FAILED.test(result), result };
+    return { ok: orderOk(result) && !REFUSED.test(result) && !FAILED.test(result), result, state: this.state() };
   }
 
   // Ping/pong before acting: no answer means a clear failure, not a silent wait.
