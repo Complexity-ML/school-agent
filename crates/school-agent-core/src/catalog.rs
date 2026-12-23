@@ -174,6 +174,7 @@ pub fn catalog() -> Vec<CardKind> {
              vec![], vec![port("out", "Heure", Event)],
              vec![
                  field("frequence", "Fréquence", select(vec![
+                     opt("continu", "En continu, dès que le cycle est fini", None, None),
                      opt("minutes", "Toutes les N minutes", None, None),
                      opt("heure", "Toutes les heures", None, None),
                      opt("jour", "Chaque jour", None, None),

@@ -70,10 +70,18 @@ async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::
         Ok(CardOutcome::ok(message, "out", out))
     } else {
         let text = if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text };
-        Ok(CardOutcome::error(match tokens {
+        let mut outcome = CardOutcome::error(match tokens {
             Some(t) => format!("{text} · {t} tokens"),
-            None => text,
-        }))
+            None => text.clone(),
+        });
+        // Une action qui rate (pas de bois ici, un monstre passe) n'arrête pas le plan : la carte est en
+        // erreur, et la suite reçoit l'état du bot avec `ok: false`. Un bot muet, lui, arrête tout.
+        if tool == "use_tool" {
+            let mut out = output(&text, data.get("state"));
+            out["ok"] = json!(false);
+            outcome.outputs.insert("out".into(), out);
+        }
+        Ok(outcome)
     }
 }
 

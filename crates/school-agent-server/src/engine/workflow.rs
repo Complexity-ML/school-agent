@@ -263,7 +263,12 @@ async fn execute(ctx: &mut WorkflowContext<FlowWorkflow>, input: &RunInput) -> W
             Role::Normal | Role::Verify => {
                 let outcome = run_card(ctx, input, resolved, value).await?;
                 if !outcome.ok {
-                    return Ok(Err(Halt::Failed(format!("{} : {}", step.label, outcome.message))));
+                    let failure = format!("{} : {}", step.label, outcome.message);
+                    // Une carte en erreur qui transmet quand même un résultat laisse sa chance à la suite.
+                    if outcome.outputs.is_empty() {
+                        return Ok(Err(Halt::Failed(failure)));
+                    }
+                    summary = format!("Flux terminé, à reprendre : {failure}");
                 }
                 store(&mut outputs, &step.id, &outcome.outputs);
             }

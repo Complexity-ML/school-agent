@@ -125,6 +125,8 @@ pub fn cron_of(config: &Map<String, Value>) -> Result<String, String> {
             }
             format!("*/{n} * * * *")
         }
+        // Dès que le cycle précédent est fini : le créneau attend la fin du run en cours (voir due).
+        "continu" => "*/5 * * * * *".into(),
         "heure" => format!("{m} * * * *"),
         "jour" => format!("{m} {h} * * *"),
         "semaine" => format!("{m} {h} * * {}", text(config, "jour", "1")),
@@ -180,10 +182,10 @@ pub fn next_fire(cron: &str, tz: &str, after: DateTime<Utc>) -> Result<DateTime<
     Ok(next.with_timezone(&Utc))
 }
 
-/// Vérifie les horaires toutes les 5 secondes et lance les flux dus.
+/// Vérifie les horaires toutes les 2 secondes et lance les flux dus.
 pub fn start(s: AppState) {
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(5));
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
         loop {
             tick.tick().await;
             if let Err(e) = due(&s).await {
@@ -247,6 +249,9 @@ mod tests {
         assert_eq!(cron_of(&cfg(json!({"frequence":"semaine","heure":"9h","jour":"5"}))).unwrap(), "0 9 * * 5");
         assert_eq!(cron_of(&cfg(json!({"frequence":"minutes","minutes":10}))).unwrap(), "*/10 * * * *");
         assert!(cron_of(&cfg(json!({"frequence":"jour","heure":"25:00"}))).is_err());
+        let after = "2026-12-12T06:00:01Z".parse().unwrap();
+        let again = next_fire(&cron_of(&cfg(json!({"frequence":"continu"}))).unwrap(), "Europe/Paris", after).unwrap();
+        assert_eq!(again.to_rfc3339(), "2026-12-12T06:00:05+00:00", "en continu : à quelques secondes");
         assert!(cron_of(&cfg(json!({"frequence":"cron","cron":"n'importe quoi"}))).is_err());
     }
 

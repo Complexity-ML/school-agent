@@ -557,6 +557,7 @@ export const en: Record<string, string> = {
   "Démarre tout seul à l'heure choisie.": "Starts by itself at the chosen time.",
   "Heure": "Time",
   "Fréquence": "Frequency",
+  "En continu, dès que le cycle est fini": "Non-stop, as soon as the cycle is over",
   "Toutes les N minutes": "Every N minutes",
   "Toutes les heures": "Every hour",
   "Chaque jour": "Every day",

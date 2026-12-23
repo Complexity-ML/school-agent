@@ -566,7 +566,7 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str, pl
         let i = here.unwrap_or_else(|| frame_for(&mut frames, school_agent_core::objectives::SAFETY, chosen));
         let at = frames[i].row(2);
         let (tick, look) = (new_id("c"), new_id("c"));
-        add(Collection::Cards, &tick, card("schedule", &label("schedule")?, at[0], &frames[i].id, json!({ "frequence": "minutes", "minutes": 1, "fuseau": "Europe/Paris" })));
+        add(Collection::Cards, &tick, card("schedule", &label("schedule")?, at[0], &frames[i].id, json!({ "frequence": "continu", "fuseau": "Europe/Paris" })));
         add(Collection::Cards, &look, card("mc_look_around", &label("mc_look_around")?, at[1], &frames[i].id, json!({})));
         add(Collection::Wires, &new_id("w"), wire(&(tick, "out".into()), &look, "in"));
         vec![(look, "out".into())]
@@ -685,7 +685,7 @@ mod objective_tests {
         add_objective(&doc, false, &palette(), "wood", Place::Theme).unwrap();
         let [cards, zones, wires] = read(&doc);
         assert_eq!(zones.len(), 2, "départ + bois");
-        assert!(cards.values().any(|c| c["kind"] == "schedule" && c["config"]["frequence"] == "minutes"));
+        assert!(cards.values().any(|c| c["kind"] == "schedule" && c["config"]["frequence"] == "continu"));
         let cond = cards.values().find(|c| c["kind"] == "condition").unwrap();
         assert_eq!(cond["config"]["rule"], "input.inventory.log < 8");
         let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
