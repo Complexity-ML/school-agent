@@ -2,7 +2,7 @@
 // gallery straight ahead, with an eye on the walls.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { digDown } from "./shaft.js";
-import { Alarmed, alarm, digBlock, equipFor, travel } from "./survival.js";
+import { Alarmed, alarm, digBlock, equipFor, sleep, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -31,9 +31,23 @@ export function safeAhead(blockAt, feet, [dx, dz]) {
   return !isLiquid(blockAt(ahead.offset(0, 2, 0)));
 }
 
+// Why the bot should not go down yet, or null: a pickaxe that breaks at the bottom, or a wound, and the
+// trip was for nothing.
+const DIGS = 100; // blocks its pickaxes must still be good for
+const FIT = 14;
+export function notReadyToMine(bot) {
+  const left = (i) => (i.maxDurability ?? Infinity) - (i.durabilityUsed ?? 0);
+  const picks = bot.inventory.items().filter((i) => /^(stone|iron|diamond|netherite)_pickaxe$/.test(i.name));
+  if (picks.reduce((n, i) => n + left(i), 0) < DIGS) return "I need a good stone pickaxe before I dig a mine";
+  if ((bot.health ?? 20) < FIT) return `I am too hurt to go down a mine (health ${Math.round(bot.health)}/20)`;
+  return null;
+}
+
 // True as soon as `found()` is.
 export async function digGallery(bot, ore, found, shouldStop = () => false) {
   const level = LEVELS[ore];
+  const reason = notReadyToMine(bot);
+  if (reason) throw new Error(reason);
   const what = `the depth of ${ore}`;
   if (bot.entity.position.y > level + 3 && !(await digDown(bot, level, what, () => shouldStop() || found()))) return found();
   let turns = 0;
@@ -54,9 +68,15 @@ export async function digGallery(bot, ore, found, shouldStop = () => false) {
     for (const cell of [ahead.offset(0, 1, 0), ahead])
       for (let i = 0; i < FALLING && isSolid(bot.blockAt(cell)); i++) {
         if (await equipFor(bot, bot.blockAt(cell))) return found(); // the pickaxe broke
-        await digBlock(bot, bot.blockAt(cell));
+        await digBlock(bot, bot.blockAt(cell)).catch(() => sleep(200)); // interrupted: once more
       }
-    await travel(bot, new goals.GoalBlock(ahead.x, ahead.y, ahead.z), "the end of my gallery", 8000);
+    try {
+      await travel(bot, new goals.GoalBlock(ahead.x, ahead.y, ahead.z), "the end of my gallery", 8000);
+    } catch (error) {
+      if (error instanceof Alarmed) throw error;
+      heading = (heading + 1) % SIDES.length; // blocked this way
+      turns++;
+    }
   }
   return found();
 }

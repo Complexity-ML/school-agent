@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
 import { findKnown, sees } from "../src/bot/sight.js";
-import { safeAhead } from "../src/bot/gallery.js";
+import { notReadyToMine, safeAhead } from "../src/bot/gallery.js";
 
 // Stone everywhere except the `air` cells, one iron ore at `ore`.
 function world(ore, ...air) {
@@ -53,4 +53,15 @@ test("a gallery stops before a drop, water or lava", () => {
   assert.equal(safeAhead(at({ "1,15,0": { boundingBox: "empty", name: "air" } }), feet, [1, 0]), false);
   assert.equal(safeAhead(at({ "2,16,0": { boundingBox: "empty", name: "lava" } }), feet, [1, 0]), false);
   assert.equal(safeAhead(at({ "1,18,0": { boundingBox: "empty", name: "water" } }), feet, [1, 0]), false);
+});
+
+test("no mine without a solid pickaxe, nor hurt", () => {
+  const bot = { health: 20, inventory: { items: () => [{ name: "wooden_pickaxe", maxDurability: 59 }] } };
+  assert.match(notReadyToMine(bot), /stone pickaxe/);
+  bot.inventory.items = () => [{ name: "stone_pickaxe", maxDurability: 131, durabilityUsed: 60 }];
+  assert.match(notReadyToMine(bot), /stone pickaxe/, "nearly worn out");
+  bot.inventory.items = () => [{ name: "stone_pickaxe", maxDurability: 131, durabilityUsed: 3 }];
+  assert.equal(notReadyToMine(bot), null);
+  bot.health = 9;
+  assert.match(notReadyToMine(bot), /hurt/);
 });

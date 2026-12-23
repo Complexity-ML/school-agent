@@ -468,7 +468,13 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         );
         if (!spot) {
           // None left around: go and look further, unless some are there but out of reach.
-          if (!skipped.size && (await seek(bot, ids, block, shouldStop))) continue;
+          try {
+            if (!skipped.size && (await seek(bot, ids, block, shouldStop))) continue;
+          } catch (error) {
+            // Whatever stopped the search, the bot may be deep in a mine: it comes back up below.
+            if (error instanceof Alarmed) alarmed = error.message;
+            else reason = error.message;
+          }
           break;
         }
         const target = bot.blockAt(spot);
@@ -512,7 +518,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       }
       if (!done)
         throw new Error(
-          skipped.size ? `I could not get any ${block} (${reason}).` : `I looked for ${block} and found none yet: I will carry on from here next time.`,
+          skipped.size
+            ? `I could not get any ${block} (${reason}).`
+            : `I looked for ${block} and found none yet${reason ? ` (${reason})` : ""}: I will carry on from here next time.`,
         );
       const gained = gainedSince(bot, before);
       return gained ? `Broke ${done} ${block} and picked up ${gained}.` : `Broke ${done} ${block} but picked nothing up.`;

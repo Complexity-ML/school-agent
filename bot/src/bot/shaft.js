@@ -71,7 +71,7 @@ export async function digDown(bot, y, what, done = () => false) {
     await center(bot, feet);
     const under = bot.blockAt(feet.offset(0, -1, 0));
     if (await equipFor(bot, under)) return false; // the right tool is gone
-    await digBlock(bot, under);
+    await digBlock(bot, under).catch(() => bot.waitForTicks(4)); // interrupted: counted below, once more
     for (let i = 0; i < 40 && (bot.entity.position.y > feet.y - 0.5 || !bot.entity.onGround); i++) await bot.waitForTicks(1);
     if (bot.entity.position.y > feet.y - 0.5) moves++;
     if (moves > 12) return false;
