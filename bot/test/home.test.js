@@ -60,3 +60,10 @@ test("the floor follows the ground, not a bump the bot stands on; holes under it
   const holes = foundation(bot, new Vec3(0, y, 0), size, "oak_planks").map((h) => `${h.x},${h.z}`);
   assert.deepEqual(holes.sort(), ["0,0", "4,4"]);
 });
+
+test("the plan says where the door goes: middle of the front wall, left open for it", () => {
+  const plan = homePlan({ width: 7, depth: 5, height: 3 });
+  assert.deepEqual(plan.door, { x: 3, y: 0, z: 0 });
+  assert.ok(at(plan.clear, 3, 0, 0) && at(plan.clear, 3, 1, 0));
+  assert.ok(at(plan.blocks, 3, 2, 0), "wall above a 2-high door");
+});

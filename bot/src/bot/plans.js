@@ -117,5 +117,5 @@ export function homePlan({ width = 5, depth = 5, height = 2, material = "oak_pla
   }
   // Nothing on the roof: two layers above it are cleared (a hillside, leftovers of an older build).
   for (let y = h + 1; y <= h + 2; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) clear.push({ x, y, z });
-  return { blocks, clear, size: { x: w, y: h + 1, z: d }, materials: materials(blocks) };
+  return { blocks, clear, door: { x: door, y: 0, z: 0 }, size: { x: w, y: h + 1, z: d }, materials: materials(blocks) };
 }

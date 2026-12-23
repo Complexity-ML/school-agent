@@ -177,11 +177,22 @@ export const PUSHBACK_LIMIT = 20;
 // height, the server counts it as walking into that block. Caught by travel(), which retries carefully.
 export class PushedBack extends Error {}
 
+// Right after a (re)connection the chunks around the bot are not loaded yet: it sees no block, its
+// physics waits, and the server keeps putting it back. Moving only makes sense once they are there.
+export async function worldReady(bot, timeoutMs = 10000) {
+  if (!bot.blockAt || bot.blockAt(bot.entity.position)) return;
+  let timer;
+  await Promise.race([bot.waitForChunksToLoad(), new Promise((r) => (timer = setTimeout(r, timeoutMs)))]);
+  clearTimeout(timer);
+}
+
 export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS) {
+  await worldReady(bot);
   try {
     return await trip(bot, goal, what, timeoutMs);
   } catch (error) {
     if (!(error instanceof PushedBack)) throw error;
+    await worldReady(bot);
     // Careful retry: no diagonal moves (no corner cutting) and no sprint (no overshoot).
     const normal = bot.pathfinder.movements;
     const careful = Object.assign(Object.create(Object.getPrototypeOf(normal)), normal, { allowSprinting: false });

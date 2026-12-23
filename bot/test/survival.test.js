@@ -132,6 +132,7 @@ test("a teleport now and then is not a pushback", async () => {
     pathfinder: { setGoal: () => {}, goto: () => new Promise((r) => (arrive = r)) },
   });
   const trip = travel(bot, {}, "x", 1000);
+  await new Promise((r) => setImmediate(r)); // the trip starts once the world is checked
   for (let i = 0; i < 30; i++) {
     bot.entity.position = new Vec3(i, 64, 0); // moving on: each teleport lands somewhere new
     bot.emit("forcedMove");
@@ -147,4 +148,15 @@ test("a block cell the bot partly stands in counts as occupied", async () => {
   assert.ok(occupies(feet, new Vec3(18, 69, 25)), "head height too");
   assert.ok(!occupies(feet, new Vec3(18, 70, 25)));
   assert.ok(!occupies(feet, new Vec3(16, 68, 25)));
+});
+
+test("before moving, the bot waits for the world around it to be loaded", async () => {
+  let loaded = false;
+  const bot = {
+    entity: { position: new Vec3(0, 64, 0) },
+    blockAt: () => (loaded ? { name: "grass_block" } : null),
+    waitForChunksToLoad: () => new Promise((r) => setTimeout(() => ((loaded = true), r()), 20)),
+    pathfinder: { setGoal: () => {}, goto: async () => assert.ok(loaded, "no trip before the chunks are there") },
+  };
+  await travel(bot, {}, "x", 1000);
 });

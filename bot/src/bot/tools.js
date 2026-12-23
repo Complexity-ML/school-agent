@@ -95,7 +95,8 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     for (const c of clear) {
       if (shouldStop()) return { placed, total: blocks.length, skipped, missing, stopped: true };
       const here = bot.blockAt(origin.offset(c.x, c.y, c.z));
-      if (here && here.boundingBox !== "empty" && here.diggable) await digBlock(bot, here).catch(() => skipped.push(`air at layer ${c.y + 1}`));
+      if (here && here.boundingBox !== "empty" && here.diggable && !here.name.endsWith("_door"))
+        await digBlock(bot, here).catch(() => skipped.push(`air at layer ${c.y + 1}`));
     }
     const order = buildOrder(blocks);
     for (const [i, b] of order.entries()) {
@@ -118,6 +119,24 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     }
     onProgress({ done: order.length, total: order.length });
     return { placed, total: order.length, skipped, missing, done: !missing && !skipped.length };
+  }
+
+  // An oak door in the doorway: crafted if needed, placed from outside so that it opens inwards.
+  // Returns nothing when the door is there.
+  async function placeDoor(at) {
+    if (bot.blockAt(at)?.name === "oak_door") return;
+    if (!countItem("oak_door")) {
+      if (countItem("oak_planks") < 6) throw new Error("6 oak_planks needed to make it");
+      await craft(bot, "oak_door", 1);
+    }
+    await travel(bot, new goals.GoalNear(at.x + 0.5, at.y, at.z - 2, 1), "the front of my house", 15000);
+    await bot.equip(
+      bot.inventory.items().find((i) => i.name === "oak_door"),
+      "hand",
+    );
+    await bot.lookAt(at.offset(0.5, 0.5, 0.5), true);
+    await bot.placeBlock(bot.blockAt(at.offset(0, -1, 0)), new Vec3(0, 1, 0));
+    if (bot.blockAt(at)?.name !== "oak_door") throw new Error("the server did not keep the door");
   }
 
   return {
@@ -263,10 +282,14 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       }
       const blocks = [...foundation(bot, origin, plan.size, material), ...plan.blocks];
       const { placed, total, skipped, missing, stopped, done } = await buildAt(origin, blocks, { clear: plan.clear, partial: true });
-      if (done) {
+      // The door comes last: walls and roof first, then 6 planks for the door.
+      let doorProblem = null;
+      if (done) doorProblem = await placeDoor(origin.offset(plan.door.x, plan.door.y, plan.door.z)).catch((e) => e.message);
+      if (done && !doorProblem) {
         home?.set({ ...home.get(), built: { width: plan.size.x, depth: plan.size.z, height: plan.size.y - 1, material } });
-        return `My house is ${size} at ${origin}.${placed ? ` I placed ${placed} blocks.` : ""}`;
+        return `My house is ${size} at ${origin}, door included.${placed ? ` I placed ${placed} blocks.` : ""}`;
       }
+      if (done) return `House ${size}: walls and roof done; the door is missing (${doorProblem}).`;
       if (stopped) return `Stopped after placing ${placed} blocks of my house.`;
       const left = [missing && `${missing} more ${material}`, skipped.length && `${skipped.length} blocks I could not place`].filter(Boolean).join(" and ");
       // Waiting for blocks is not a failure: the next pass carries on once the bot has gathered more.
