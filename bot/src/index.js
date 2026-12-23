@@ -14,6 +14,7 @@ import { botState, serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { HomeStore, homeState } from "./bot/home.js";
+import { startOverlay } from "./bot/overlay.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
 const env = process.env;
@@ -74,21 +75,24 @@ function connect() {
     // The house as the sensors see it (atHome), once it is finished.
     bot.home = () => {
       const h = homes.get();
-      return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth } : null;
+      return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth, height: h.built.height } : null;
     };
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
     movements.canOpenDoors = true;
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);
     bot.pathfinder.setMovements(movements);
+    const viewers = [];
     for (const [port, options] of [
       [viewerPort, { firstPerson: true }],
       [thirdPersonPort, { follow: true }],
     ]) {
       if (!port) continue;
       startViewer(bot, { port, ...options });
-      release.push(bot.viewer.close); // each viewer replaces bot.viewer: keep its own close
+      viewers.push(bot.viewer); // each viewer replaces bot.viewer: keep each one
+      release.push(bot.viewer.close);
     }
+    release.push(startOverlay(bot, viewers));
     const executors = makeExecutors(bot, {
       onProgress: (p) => hub.setProgress(p),
       shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,

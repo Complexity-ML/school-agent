@@ -238,6 +238,13 @@ export async function worldReady(bot, timeoutMs = 10000) {
   clearTimeout(timer);
 }
 
+// Where a pathfinder goal points to, for the camera overlay (GoalNear/GoalBlock: x y z; GoalLookAtBlock: pos).
+function goalSpot(goal) {
+  const g = goal?.goal ?? goal; // GoalInvert wraps another goal
+  const p = g?.pos ?? (Number.isFinite(g?.x) ? g : null);
+  return p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null;
+}
+
 // Movement sensor: how the last trip went ("arrived", "pushed back, retried", "pushed back",
 // "too long", "no path"), so a card or a student can see why the bot did not get there.
 function noteTrip(bot, status, what) {
@@ -246,7 +253,7 @@ function noteTrip(bot, status, what) {
 
 // options.watch: stop on an alarm (default). Hiding from danger sets it to false.
 export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS, { watch = true } = {}) {
-  bot.lastTrip = { status: "moving", what, at: Date.now() };
+  bot.lastTrip = { status: "moving", what, at: Date.now(), target: goalSpot(goal) };
   try {
     await travelOnce(bot, goal, what, timeoutMs, watch);
     noteTrip(bot, bot.lastTrip?.retried ? "pushed back, retried" : "arrived", what);
