@@ -6,6 +6,7 @@ import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./pla
 import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
+import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
 import { seek } from "./seek.js";
 import {
@@ -524,6 +525,14 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
   };
 
   const { dig_block: gather, build_home: build } = tools;
+  // Out of breath: up to the air before anything else, or every action would stop at once.
+  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter"]) {
+    const work = tools[name];
+    tools[name] = async (args) => {
+      await surface(bot);
+      return work(args);
+    };
+  }
 
   // The house is full: it grows until `count` of the item fit. Fetches the wood (or stone) it takes,
   // a load per call, and builds once it has enough.

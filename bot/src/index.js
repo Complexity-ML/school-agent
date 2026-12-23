@@ -14,6 +14,7 @@ import { botState, closeStrayWindows, serverReady, startReflexes, startUpkeep } 
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
+import { avoidDeepWater, startBreathing } from "./bot/breath.js";
 import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
 import { tidyMoves } from "./bot/moves.js";
@@ -85,6 +86,8 @@ function connect() {
     movements.canOpenDoors = true;
     walkThroughDoors(movements);
     tidyMoves(movements, bot.registry);
+    avoidDeepWater(movements);
+    release.push(startBreathing(bot));
     release.push(closeDoorsBehind(bot));
     closeStrayWindows(bot);
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);

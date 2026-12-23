@@ -1,0 +1,92 @@
+// Breathing. The path finder swims while it moves but lets the bot sink as soon as it stops, so a bot
+// that paused in a flooded cave drowned there. This brings it back to the air and keeps it afloat.
+const HEAD = 1.6; // eyes above the feet
+const SEARCH = 4000; // cells explored to find air
+const LUNGS_FULL = 16; // out of 20: enough air to swim on
+const LIMIT_MS = 25000;
+
+const isWater = (block) => block?.name === "water" || block?.name === "bubble_column" || block?.name === "seagrass" || block?.name === "kelp_plant";
+const isOpen = (block) => block && !isWater(block) && block.name !== "lava" && block.boundingBox === "empty";
+
+export const headUnderWater = (bot) => Boolean(bot.entity?.position && isWater(bot.blockAt(bot.entity.position.offset(0, HEAD, 0))));
+
+// The swim from `start` to the nearest water cell with air above it, cell by cell. Null: no air in reach.
+export function wayToAir(blockAt, start) {
+  const from = new Map([[start.toString(), null]]);
+  const queue = [start];
+  for (let i = 0; i < queue.length && i < SEARCH; i++) {
+    const cell = queue[i];
+    if (isOpen(blockAt(cell.offset(0, 1, 0)))) {
+      const way = [];
+      for (let c = cell; c; c = from.get(c.toString())) way.unshift(c);
+      return way;
+    }
+    for (const [dx, dy, dz] of [
+      [0, 1, 0],
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+      [0, -1, 0],
+    ]) {
+      const next = cell.offset(dx, dy, dz);
+      if (from.has(next.toString()) || !isWater(blockAt(next))) continue;
+      from.set(next.toString(), cell);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+// Swims up to the air and catches its breath. One swim at a time, whoever asks. True once it breathes.
+export function surface(bot) {
+  if (!headUnderWater(bot) && (bot.oxygenLevel ?? 20) >= LUNGS_FULL) return Promise.resolve(true);
+  bot.surfacing ??= swimUp(bot).finally(() => (bot.surfacing = null));
+  return bot.surfacing;
+}
+
+async function swimUp(bot) {
+  const started = Date.now();
+  bot.pathfinder?.setGoal(null);
+  try {
+    while (Date.now() - started < LIMIT_MS) {
+      const under = headUnderWater(bot);
+      if (!under && (bot.oxygenLevel ?? 20) >= LUNGS_FULL) return true;
+      if (under) {
+        const head = bot.entity.position.offset(0, HEAD, 0).floored();
+        const next = wayToAir((p) => bot.blockAt(p), head)?.[1] ?? head.offset(0, 1, 0);
+        const aside = next.x !== head.x || next.z !== head.z;
+        if (aside) await bot.lookAt(next.offset(0.5, 0.5, 0.5), true);
+        bot.setControlState("forward", aside);
+        bot.setControlState("jump", next.y >= head.y);
+        bot.setControlState("sneak", next.y < head.y);
+      } else {
+        bot.setControlState("forward", false);
+        bot.setControlState("jump", Boolean(bot.entity.isInWater));
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  } finally {
+    for (const key of ["forward", "jump", "sneak"]) bot.setControlState(key, false);
+  }
+}
+
+// Between two moves: comes up when the head goes under, and treads water instead of sinking.
+export function startBreathing(bot) {
+  let floating = false;
+  const timer = setInterval(() => {
+    if (!bot.entity || bot.surfacing) return;
+    const still = !bot.pathfinder?.goal;
+    if (still && headUnderWater(bot)) return void surface(bot).catch(() => {});
+    const float = Boolean(still && bot.entity.isInWater);
+    if (float || floating) bot.setControlState("jump", float);
+    floating = float;
+  }, 250);
+  return () => clearInterval(timer);
+}
+
+// Deep water costs much more than walking round it: the bot still swims across the top.
+export function avoidDeepWater(movements) {
+  movements.exclusionAreasStep.push((block) => (block.liquid && movements.getBlock(block.position, 0, 1, 0).liquid ? 30 : 0));
+}
