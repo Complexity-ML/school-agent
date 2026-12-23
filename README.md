@@ -33,6 +33,10 @@ They work best together. The cards handle the fight itself, because a zombie doe
 a hard fight, the **Strategist agent** goal reads the last fights and arms a new strategy, written with the same rules
 and moves as the student's cards. It cannot run code, and the student's cards always come first.
 
+The proven combos live in one file, [`combos.jsonl`](crates/school-agent-core/wiki/combos.jsonl): when to play each one,
+its moves (climb a pillar, dig in, shoot the bow, raise the shield...), what it needs and why it works. The student drops
+them on the canvas as cards they can edit, and the agent looks them up with its **Combo wiki** tool. To add a combo, add a line.
+
 - **Ready-made goals**, sorted by zone: strategy, wood, tools, house, food, iron, gold, diamonds. Drop one on the canvas and it arrives wired, in its own zone.
 - **Sensors in every card**: health, hunger, night, nearby monsters. Any condition can read them.
 - **Live cameras**: first person and behind the bot, in the browser, with its health, hunger and bag.

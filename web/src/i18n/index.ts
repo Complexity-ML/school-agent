@@ -27,6 +27,11 @@ const exact = new Map(Object.entries(en).map(([fr, text]) => [clean(fr), text]))
 // « Bois : 8 bûches » vaut aussi pour 12 : l'élève change le quota, le libellé suit.
 const masked = new Map([...exact].filter(([fr]) => /\d/.test(fr) && !fr.includes("{")).map(([fr, text]) => [fr.replace(NUMBER, "#"), text]));
 
+/** Ajoute des traductions venues du serveur (le wiki des combos). */
+export function addTranslations(more: Record<string, string> = {}) {
+  for (const [fr, text] of Object.entries(more)) exact.set(clean(fr), text);
+}
+
 function lookup(fr: string): string | undefined {
   const key = clean(fr);
   const found = exact.get(key);

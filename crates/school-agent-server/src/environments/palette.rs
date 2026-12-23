@@ -42,7 +42,7 @@ pub fn builtins(beta: bool) -> Vec<&'static str> {
     // Une carte par outil du bot Minecraft.
     ids.extend([
         "mc_look_around", "mc_inventory", "mc_come_to_player", "mc_follow_player", "mc_go_to", "mc_dig_block",
-        "mc_place_block", "mc_craft_item", "mc_smelt_item", "mc_eat", "mc_build_plan", "mc_build_home", "mc_decorate_home", "mc_reinforce_home", "mc_take_shelter", "mc_strategy", "mc_fights", "mc_explore", "mc_hunt", "mc_say", "mc_stop",
+        "mc_place_block", "mc_craft_item", "mc_smelt_item", "mc_eat", "mc_build_plan", "mc_build_home", "mc_decorate_home", "mc_reinforce_home", "mc_take_shelter", "mc_strategy", "mc_fights", "mc_wiki", "mc_explore", "mc_hunt", "mc_say", "mc_stop",
     ]);
     if beta {
         ids.extend(["bounds", "verify"])

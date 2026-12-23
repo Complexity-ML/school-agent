@@ -228,6 +228,11 @@ const KINDS = {
 };
 export const BUILDING = ["dirt", "cobblestone", "planks"]; // what it shelters with
 
+const carries = (bot, name) =>
+  typeof bot.inventory?.items === "function" ? bot.inventory.items().reduce((n, i) => n + (i.name === name ? i.count : 0), 0) : 0;
+const OFF_HAND = 45;
+export const shieldOf = (bot) => [bot.inventory?.slots?.[OFF_HAND], ...(bot.inventory?.items?.() ?? [])].find((i) => i?.name === "shield");
+
 export function sensors(bot) {
   const time = bot.time?.timeOfDay ?? 0;
   const night = isNight(bot);
@@ -253,6 +258,8 @@ export function sensors(bot) {
     armed: Boolean(bestWeapon(bot)),
     blocks:
       typeof bot.inventory?.items === "function" ? bot.inventory.items().reduce((n, i) => n + (BUILDING.some((b) => isA(i.name, b)) ? i.count : 0), 0) : 0,
+    arrows: carries(bot, "bow") ? carries(bot, "arrow") : 0,
+    hasShield: Boolean(shieldOf(bot)),
     sheltered: Boolean(bot.sheltered),
     health,
     hurt: health <= 10,
@@ -768,9 +775,11 @@ export async function eat(bot) {
   return `Ate ${food.name}. Food ${bot.food}/20.`;
 }
 
+// An enderman leaves alone whoever leaves it alone: it only counts once it screams.
+const ANGRY = 17;
 export function hostilesNear(bot, radius = 16) {
   return Object.values(bot.entities ?? {})
-    .filter((e) => e.type === "hostile" || HOSTILE.has(e.name))
+    .filter((e) => (e.type === "hostile" || HOSTILE.has(e.name)) && !(e.name === "enderman" && !e.metadata?.[ANGRY]))
     .filter((e) => e.position && e.position.distanceTo(bot.entity.position) <= radius)
     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
 }

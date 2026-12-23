@@ -5,7 +5,7 @@ import { Vec3 } from "vec3";
 import { climbTo } from "./seek.js";
 import { stepUp } from "./climb.js";
 import { isA } from "./families.js";
-import { climbs, reaches, towerHeight } from "./fight.js";
+import { aim, climbs, inSight, reaches, recoverMs, towerHeight } from "./fight.js";
 import { onSite } from "./home.js";
 import { occupies, placeAt } from "./place.js";
 import { center, soundBelow } from "./shaft.js";
@@ -15,12 +15,14 @@ import {
   HEALS_FROM,
   SENSORS,
   bestFood,
+  bestWeapon,
   canGoOut,
   digBlock,
   eat,
   equipFor,
   hostilesNear,
   sensors,
+  shieldOf,
   sleep,
   travel,
 } from "./survival.js";
@@ -36,8 +38,13 @@ const SHORE = 16;
 const EDGE = 3;
 const TRIES = 6;
 const CHARGE_MS = 3000;
+const DRAW_MS = 1100; // a bow fully drawn
+const SHOT_RANGE = 30;
+const TOO_CLOSE = 4; // the sword does better
+const STRIKE_MS = 250; // shield down, the time of a blow
 const DASH_FROM = 7;
 const DASH_MS = 4000;
+const CLIMB_ROOM = 6; // a zombie walks four blocks during the climb, and one blow brings the bot down
 
 // Which way to run from `foe`: the most directly away of the eight where the next two blocks are free,
 // with ground no more than two below. `step`: one block to jump on. Null: surrounded by walls.
@@ -103,7 +110,11 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
     return play;
   }
 
-  const onPillar = (play) => play.placed.some((p) => p.equals(bot.entity.position.floored().offset(0, -1, 0)));
+  // Two blocks of its own under the feet at least: on one, a zombie still reaches it.
+  const onPillar = (play) => {
+    const feet = bot.entity.position.floored();
+    return [1, 2].every((down) => play.placed.some((p) => p.equals(feet.offset(0, -down, 0))));
+  };
 
   // Repeats `attempt` until `done`, a few times: a blow or a monster in the way can spoil one.
   async function insist(play, done, attempt, problem) {
@@ -194,6 +205,74 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
         else if (foe.name !== "creeper" && !reaches(bot, foe))
           await travel(bot, new goals.GoalFollow(foe, 2), `the ${foe.name}`, CHARGE_MS, { watch: false }).catch(() => {});
         await sleep(250);
+      }
+    },
+
+    // Arrows at the nearest monster in sight, aimed ahead of it. Stops when one comes too close.
+    async shoot(play, arrows) {
+      const item = (name) => bot.inventory.items().find((i) => i.name === name);
+      if (!item("bow") || !item("arrow")) throw new Error("I need a bow and arrows");
+      const target = () => foesNear(SHOT_RANGE).find((f) => inSight(bot, f));
+      for (let shot = 0; shot < arrows && item("arrow") && !play.over(); shot++) {
+        const foe = target();
+        if (!foe || foe.position.distanceTo(bot.entity.position) < TOO_CLOSE) return;
+        const chest = () => foe.position.offset(0, foe.height * 0.6, 0);
+        bot.placing = true; // both hands on the bow
+        try {
+          await bot.equip(item("bow"), "hand");
+          const before = foe.position.clone();
+          const started = Date.now();
+          bot.activateItem();
+          while (Date.now() - started < DRAW_MS) {
+            await bot.lookAt(chest(), true);
+            await sleep(50);
+          }
+          const eyes = bot.entity.position.offset(0, 1.52, 0);
+          const pace = foe.position.minus(before).scaled(50 / (Date.now() - started)); // blocks a tick
+          const straight = aim(eyes, chest());
+          const ahead = straight && aim(eyes, chest().plus(pace.scaled(straight.ticks)));
+          if (ahead) {
+            await bot.look(ahead.yaw, ahead.pitch, true);
+            await sleep(60); // the server knows where it looks before the arrow leaves
+          }
+        } finally {
+          bot.deactivateItem();
+          bot.placing = false;
+        }
+        await sleep(150);
+      }
+    },
+
+    // Behind its shield, facing the nearest monster: arrows and blasts stop there. Lowered for a moment to
+    // strike what is in reach, except a creeper.
+    async shield(play, seconds) {
+      const shield = shieldOf(bot);
+      if (!shield) throw new Error("I have no shield");
+      if (bot.inventory.slots?.[45]?.name !== "shield") await bot.equip(shield, "off-hand");
+      const end = Date.now() + seconds * 1000;
+      let struck = Date.now();
+      let raised = false;
+      try {
+        while (Date.now() < end && !play.over()) {
+          const [foe] = foesNear(16);
+          if (!foe) return;
+          if (foe.name !== "creeper" && reaches(bot, foe) && Date.now() - struck > recoverMs(bestWeapon(bot)) + STRIKE_MS) {
+            bot.deactivateItem();
+            raised = false;
+            bot.placing = false; // the reflex strikes
+            await sleep(STRIKE_MS);
+            struck = Date.now();
+            continue;
+          }
+          bot.placing = true;
+          await bot.lookAt(foe.position.offset(0, foe.height * 0.8, 0), true);
+          if (!raised) bot.activateItem(true);
+          raised = true;
+          await sleep(50);
+        }
+      } finally {
+        bot.deactivateItem();
+        bot.placing = false;
       }
     },
 
@@ -288,7 +367,7 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
       const block = buildingBlock();
       if (!block) break;
       try {
-        await placeAt(bot, pos, block, false);
+        await placeAt(bot, pos, block, false, true);
         play.placed.push(pos);
       } catch {
         // nothing to lean on there yet, or a monster in the way: the next pass tries again
@@ -317,7 +396,7 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
         for (let i = 0; i < 20 && bot.entity.position.y > feet.y - 0.9; i++) await sleep(50);
       }
       const lid = top.offset(0, -1, 0);
-      await placeAt(bot, lid, buildingBlock(), false);
+      await placeAt(bot, lid, buildingBlock(), false, true);
       play.placed.push(lid);
       play.hole = top;
       return true;
@@ -329,6 +408,8 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
   }
 
   async function climbPillar(play) {
+    const [foe] = foesNear(CLIMB_ROOM);
+    if (foe) await dash(foe, CLIMB_ROOM + 3);
     const base = bot.entity.position.floored();
     await center(bot, base);
     for (let left = towerHeight((p) => bot.blockAt(p), base); left > 0; left--) {

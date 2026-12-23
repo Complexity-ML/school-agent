@@ -173,6 +173,8 @@ test("sensors: night, nearest enemy and danger, read without acting", async () =
     creeperDistance: 999,
     armed: false,
     blocks: 0,
+    arrows: 0,
+    hasShield: false,
     sheltered: false,
     homeDistance: 999,
     farTonight: false,

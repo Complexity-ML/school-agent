@@ -45,6 +45,7 @@ export const DEFAULT_CONFIG = {
     "strategy",
     "fights",
     "reinforce_home",
+    "wiki",
   ],
   // Rule card: blocks the bot never touches.
   forbiddenBlocks: [],
@@ -95,7 +96,8 @@ export class ConfigStore {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8"));
       // A tool added since this file was written is new to the student, not refused by them: give it.
       const known =
-        saved.knownTools ?? ALL_TOOLS.filter((t) => !["decorate_home", "explore", "hunt", "smelt_item", "strategy", "fights", "reinforce_home"].includes(t));
+        saved.knownTools ??
+        ALL_TOOLS.filter((t) => !["decorate_home", "explore", "hunt", "smelt_item", "strategy", "fights", "reinforce_home", "wiki"].includes(t));
       return saved.tools ? { ...saved, tools: [...saved.tools, ...DEFAULT_CONFIG.tools.filter((t) => !known.includes(t))] } : saved;
     } catch {
       return {};

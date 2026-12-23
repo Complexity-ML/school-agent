@@ -21,7 +21,7 @@ export const PLANNED = "Planned: this becomes a card, it has not run yet.";
 export const MAX_ANSWER_TOKENS = 2000;
 // The bot has one body: tools that move it or change the world take turns, so two runs
 // (a cycle and a build, say) never fight over it. Reading and stopping never wait.
-const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop", "strategy", "fights"]);
+const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop", "strategy", "fights", "wiki"]);
 
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the

@@ -242,7 +242,7 @@ pub fn catalog() -> Vec<CardKind> {
              vec![field("plan", "Plan", ConfigFieldKind::LongText, json!("legend: P=planks .=air\nlayer 1:\nPPP\nP.P\nPPP"))], free, false),
         card("mc_take_shelter", Minecraft, "S'abriter", "Le bot joue tout de suite la stratégie du plan dont la règle est vraie. Si aucune ne s'applique, il continue à travailler.", "stop",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
-        card("mc_strategy", Minecraft, "Stratégie", "Une règle et une tactique : le bot surveille la règle en continu et joue la tactique dès qu'elle est vraie, même au milieu d'un travail. Les stratégies de la zone en cours passent d'abord, puis celles de tout le plan, dans l'ordre des cartes. Capteurs : monsters, zombies, archers, spiders, creepers, creeperDistance, enemyDistance, health, food, blocks, armed, night, danger, odds (force des monstres / la sienne), homeDistance, farTonight, sheltered. Gestes : flee (fuir), pillar (pilier), burrow (terrier), walls (murs), home (maison), fight (frapper), rest (repos), eat (manger).", "flow",
+        card("mc_strategy", Minecraft, "Stratégie", "Une règle et une tactique : le bot surveille la règle en continu et joue la tactique dès qu'elle est vraie, même au milieu d'un travail. Les stratégies de la zone en cours passent d'abord, puis celles de tout le plan, dans l'ordre des cartes. Capteurs : monsters, zombies, archers, spiders, creepers, creeperDistance, enemyDistance, health, food, blocks, armed, arrows, hasShield, night, danger, odds (force des monstres / la sienne), homeDistance, farTonight, sheltered. Gestes : flee (fuir), pillar (pilier), burrow (terrier), walls (murs), home (maison), fight (frapper), rest (repos), eat (manger), shoot (tirer à l'arc), shield (bouclier).", "flow",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![
                  field("when", "Quand (capteurs reliés par « and »)", ConfigFieldKind::LongText, json!("zombies >= 3 and blocks >= 4")),
@@ -254,6 +254,9 @@ pub fn catalog() -> Vec<CardKind> {
              ], free, false),
         card("mc_fights", Minecraft, "Derniers combats", "Les derniers combats du bot : qui attaquait, tactique jouée, vie avant et après, morts, et les stratégies en place. À brancher sur un agent pour qu'il en écrive de meilleures.", "search",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
+        card("mc_wiki", Minecraft, "Wiki des combos", "Des tactiques éprouvées, écrites avec les gestes du bot, et les recettes du jeu. Branché sur un agent, il y cherche un monstre ou un objet avant de décider.", "search",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("about", "Monstre ou objet (ex. skeleton, bow)", ConfigFieldKind::Text, json!(""))], free, false),
         card("mc_build_home", Minecraft, "Construire / agrandir la maison", "Le bot construit sa maison, toujours au même endroit : murs, porte, toit. Il pose ce que ses blocs permettent et termine aux passages suivants ; plus grande, il l'agrandit sur place.", "pencil",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![

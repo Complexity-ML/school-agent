@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { reaches, recoverMs, towerHeight } from "../src/bot/fight.js";
+import { aim, reaches, recoverMs, towerHeight } from "../src/bot/fight.js";
 import { canGoOut, outmatched, tooFarTonight } from "../src/bot/survival.js";
+import { placeNow } from "../src/bot/place.js";
 
 const foe = (name, x = 2) => ({ name, type: "hostile", position: new Vec3(x, 64, 0), width: 0.6, height: 1.95 });
 const at = (y = 64) => ({ position: new Vec3(0, y, 0) });
@@ -48,4 +49,25 @@ test("at night it stays around its house, except underground", () => {
   bot.entity = at();
   bot.time.timeOfDay = 1000;
   assert.equal(tooFarTonight(bot, { x: 100, z: 0 }), false);
+});
+
+test("a bow is aimed above a far target, straight at a close one", () => {
+  const eyes = new Vec3(0, 65.5, 0);
+  const near = aim(eyes, new Vec3(0, 65.5, -5));
+  assert.ok(Math.abs(near.yaw) < 0.01 && near.pitch < 0.03);
+  const far = aim(eyes, new Vec3(30, 65.5, 0));
+  assert.ok(far.pitch > 0.05 && far.pitch < 0.2, `${far.pitch}`);
+  assert.ok(Math.abs(far.yaw + Math.PI / 2) < 0.01);
+  assert.ok(far.ticks >= 10 && far.ticks <= 13);
+  assert.equal(aim(eyes, new Vec3(400, 65.5, 0)), null);
+});
+
+test("a block placed in mid-jump leaves at once, without waiting for the head to turn", async () => {
+  let options = null;
+  const bot = {
+    placeBlock: () => assert.fail("this one waits for the head"),
+    _placeBlockWithOptions: async (_reference, _face, given) => (options = given),
+  };
+  await placeNow(bot, {}, { x: 0, y: 1, z: 0 });
+  assert.equal(options.forceLook, true);
 });

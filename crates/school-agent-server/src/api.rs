@@ -70,7 +70,7 @@ async fn catalog() -> Json<serde_json::Value> {
         .iter()
     .map(|f| json!({ "id": f, "label": f.label() }))
     .collect();
-    Json(json!({ "cards": school_agent_core::catalog(), "portTypes": port_types, "families": families, "objectives": school_agent_core::objectives::objectives() }))
+    Json(json!({ "cards": school_agent_core::catalog(), "portTypes": port_types, "families": families, "objectives": school_agent_core::objectives::objectives(), "wikiEn": school_agent_core::objectives::wiki_translations() }))
 }
 
 #[derive(Deserialize)]

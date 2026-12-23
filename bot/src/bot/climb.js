@@ -4,6 +4,7 @@ import { Vec3 } from "vec3";
 import { isA } from "./families.js";
 import { onSite } from "./home.js";
 import { isTree } from "./moves.js";
+import { placeNow } from "./place.js";
 import { alarm, digBlock, equipFor, sleep } from "./survival.js";
 
 export const PILLAR_BLOCKS = ["dirt", "cobblestone", "cobbled_deepslate", "planks"];
@@ -27,7 +28,7 @@ export async function stepUp(bot, blocks = PILLAR_BLOCKS) {
     await bot.look(bot.entity.yaw, -Math.PI / 2, true);
     bot.setControlState("jump", true);
     for (let i = 0; i < 30 && bot.entity.position.y < under.y + 1.05; i++) await sleep(20);
-    await bot.placeBlock(bot.blockAt(under.offset(0, -1, 0)), new Vec3(0, 1, 0));
+    await placeNow(bot, bot.blockAt(under.offset(0, -1, 0)), new Vec3(0, 1, 0));
   } finally {
     bot.setControlState("jump", false);
     bot.placing = false;

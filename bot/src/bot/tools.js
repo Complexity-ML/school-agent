@@ -10,6 +10,7 @@ import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, onSite, sizeFor } from "./home.js";
 import { placeAt } from "./place.js";
 import { MOVES } from "./strategy.js";
+import { lookUp } from "../agent/wiki.js";
 import { makeTactics } from "./tactics.js";
 import { hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
@@ -106,13 +107,20 @@ export const TOOL_DEFINITIONS = [
   }),
   fn(
     "strategy",
-    `Arm a strategy: the bot watches its rule all the time and plays its tactic as soon as it holds. "when": comparisons of sensors joined by "and", such as "zombies >= 3 and blocks >= 4". "moves": the tactic, in order, among ${Object.keys(MOVES).join(", ")}; "flee 12" is a distance in blocks, "rest 60" and "fight 30" are seconds. The same rule again replaces its tactic.`,
+    `Arm a strategy: the bot watches its rule all the time and plays its tactic as soon as it holds. "when": comparisons of sensors joined by "and", such as "zombies >= 3 and blocks >= 4". "moves": the tactic, in order, among ${Object.keys(MOVES).join(", ")}; "flee 12" is a distance in blocks, "shoot 6" a number of arrows, "rest 60" and "fight 30" are seconds. The same rule again replaces its tactic.`,
     {
       when: { type: "string" },
       moves: { type: "string" },
       where: { type: "string", enum: ["everywhere", "zone"], description: "zone: only while the bot works in this zone of the plan" },
     },
     ["when", "moves"],
+  ),
+  fn(
+    "wiki",
+    "Look up a monster (skeleton, creeper...) or an item (shield, bow...) in the wiki: proven combos that can be armed with strategy as they are, what they need, and recipes.",
+    {
+      about: { type: "string" },
+    },
   ),
   fn("fights", "Read the last fights (who attacked, tactic played, health before and after, deaths), the strategies armed and the sensors a rule can use."),
   fn(
@@ -416,6 +424,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     strategy({ when, moves, where }, { from = "plan" } = {}) {
       const armed = strategies.arm({ when, moves, where }, from);
       return `Strategy armed: when ${armed.when}, ${armed.moves}. ${strategies.all.length} in all.`;
+    },
+
+    wiki({ about }) {
+      return lookUp(about, bot.registry);
     },
 
     fights() {

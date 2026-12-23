@@ -10,6 +10,8 @@ export const MOVES = {
   walls: { words: ["murs"] },
   home: { words: ["maison", "rentrer"] },
   fight: { words: ["frapper", "se battre"], min: 5, max: 90, usual: 60 },
+  shoot: { words: ["tirer"], min: 1, max: 20, usual: 5 },
+  shield: { words: ["bouclier"], min: 2, max: 30, usual: 8 },
   rest: { words: ["repos", "récupérer"], min: 5, max: 120, usual: 120 },
   eat: { words: ["manger"] },
 };

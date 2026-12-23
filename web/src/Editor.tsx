@@ -44,7 +44,7 @@ import type { CardKind } from "./types/generated/CardKind";
 import type { Wire } from "./types/generated/Wire";
 import type { WireCheck } from "./types/generated/WireCheck";
 import { boxFrom, CARD, deleteZone, groupColumns, ping, subscriptions, zoneActivity, zoneAt, type Box } from "./zones";
-import { t } from "@/i18n";
+import { addTranslations, t } from "@/i18n";
 
 /** En dessous de ce zoom, le canevas passe au niveau « Zones ». */
 const ZONES_LEVEL_ZOOM = 0.4;
@@ -104,6 +104,7 @@ export function Editor({ projectId }: { projectId: string }) {
   useEffect(() => {
     Promise.all([api.catalog(), api.project(projectId)])
       .then(([c, p]) => {
+        addTranslations(c.wikiEn);
         setCatalog(c);
         setProject(p);
       })
@@ -113,7 +114,7 @@ export function Editor({ projectId }: { projectId: string }) {
   // Une mise à jour du serveur peut apporter des cartes et des objectifs : la palette les montre sans recharger la page.
   useEffect(() => {
     const refresh = () =>
-      api.catalog().then((next) => setCatalog((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)), () => {});
+      api.catalog().then((next) => (addTranslations(next.wikiEn), setCatalog((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next))), () => {});
     const timer = setInterval(refresh, 15000);
     window.addEventListener("focus", refresh);
     return () => {

@@ -775,7 +775,7 @@ mod objective_tests {
         let [cards, _, wires] = read(&doc);
         let agent = cards.values().find(|c| c["kind"] == "agent_goal").unwrap();
         let tools: HashSet<&str> = wires.values().filter(|w| w["target"] == agent["id"] && w["targetPort"] == school_agent_core::wires::TOOLS_PORT).map(|w| cards[w["source"].as_str().unwrap()]["kind"].as_str().unwrap()).collect();
-        assert_eq!(tools, HashSet::from(["mc_fights", "mc_strategy"]));
+        assert_eq!(tools, HashSet::from(["mc_fights", "mc_wiki", "mc_strategy"]));
     }
 
     #[test]

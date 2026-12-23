@@ -1,5 +1,6 @@
 // Putting one block exactly where it goes.
 import pathfinderPkg from "mineflayer-pathfinder";
+import { Vec3 } from "vec3";
 import { isA, variants } from "./families.js";
 import { canLeanOn, travel } from "./survival.js";
 
@@ -20,8 +21,15 @@ export function occupies(feet, cell) {
   return overlap(feet.x - 0.3, feet.x + 0.3, cell.x) && overlap(feet.y, feet.y + 1.8, cell.y) && overlap(feet.z - 0.3, feet.z + 0.3, cell.z);
 }
 
-// Places one block at an exact position, leaning on any solid neighbour.
-export async function placeAt(bot, pos, name, creative) {
+// Puts the block in hand against `reference` with the head turned at once. bot.placeBlock turns it little
+// by little and waits: a bot in mid-jump is back on the ground before the block leaves.
+export function placeNow(bot, reference, face) {
+  if (!bot._placeBlockWithOptions) return bot.placeBlock(reference, face);
+  return bot._placeBlockWithOptions(reference, face, { swingArm: "right", forceLook: true });
+}
+
+// Places one block at an exact position, leaning on any solid neighbour. `quick`: no time to turn the head.
+export async function placeAt(bot, pos, name, creative, quick = false) {
   const carried = () => bot.inventory.items().find((i) => isA(i.name, name));
   let item = carried();
   if (!item && creative) {
@@ -41,7 +49,8 @@ export async function placeAt(bot, pos, name, creative) {
     await bot.equip(item, "hand");
     for (const [dx, dy, dz] of FACES) {
       const neighbour = bot.blockAt(pos.offset(dx, dy, dz));
-      if (canLeanOn(neighbour)) return await bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz });
+      if (canLeanOn(neighbour))
+        return await (quick ? placeNow(bot, neighbour, new Vec3(-dx, -dy, -dz)) : bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz }));
     }
   } finally {
     bot.placing = false;

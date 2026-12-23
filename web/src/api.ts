@@ -9,6 +9,8 @@ export type Catalog = {
   families: { id: CardFamily; label: string }[];
   /** Objectifs Minecraft prédéfinis : une zone toute faite (Condition puis actions). */
   objectives: Objective[];
+  /** Textes du wiki des combos, du français vers l'anglais. */
+  wikiEn?: Record<string, string>;
 };
 export type Objective = { id: string; label: string; theme: string; description: string; rule: string; steps: [kind: string, config: unknown][] };
 
