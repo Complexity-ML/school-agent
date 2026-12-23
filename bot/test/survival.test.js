@@ -244,3 +244,25 @@ test("an alarm stops a trip and the movement sensor says so", async () => {
   await assert.rejects(trip, (e) => e instanceof Alarmed && /zombie is 3 blocks away/.test(e.message));
   assert.equal(sensors(bot).move, "interrupted");
 });
+
+test("never places against a block a right-click would open", async () => {
+  const { canLeanOn } = await import("../src/bot/survival.js");
+  const solid = (name) => ({ name, boundingBox: "block" });
+  for (const name of ["crafting_table", "furnace", "chest", "oak_door", "red_bed"]) assert.ok(!canLeanOn(solid(name)), name);
+  for (const name of ["dirt", "cobblestone", "oak_planks", "crafter_base"]) assert.ok(canLeanOn(solid(name)), name);
+  // a table is the only ground around: no spot rather than an opened window
+  const bot = fakeBot(new Map([["1,-1,0", "crafting_table"]]), new Vec3(0, 0, 0));
+  assert.equal(await placeNearby(bot, table), null);
+});
+
+test("a window opened by accident is closed at once, not the one used to craft", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { closeStrayWindows } = await import("../src/bot/survival.js");
+  const closed = [];
+  const bot = Object.assign(new EventEmitter(), { closeWindow: (w) => closed.push(w.id) });
+  closeStrayWindows(bot);
+  bot.emit("windowOpen", { id: 1 });
+  bot.crafting = true;
+  bot.emit("windowOpen", { id: 2 });
+  assert.deepEqual(closed, [1]);
+});

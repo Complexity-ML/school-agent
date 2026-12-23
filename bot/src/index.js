@@ -10,7 +10,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { botState, serverReady, startReflexes } from "./bot/survival.js";
+import { botState, closeStrayWindows, serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { HomeStore, homeState, inHomeShell } from "./bot/home.js";
@@ -83,6 +83,7 @@ function connect() {
     movements.canOpenDoors = true;
     walkThroughDoors(movements);
     release.push(closeDoorsBehind(bot));
+    closeStrayWindows(bot);
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);
     // The house is never dug through either (it went in by the roof): it must use the door.
     movements.exclusionAreasBreak.push((block) => (inHomeShell(bot.home(), block.position) ? 100 : 0));

@@ -211,7 +211,13 @@ export async function craft(bot, itemName, count = 1) {
     let next = bot.recipesFor(item.id, null, 1, table)[0];
     if (!next) break;
     const expected = countOf(bot, item.id) + next.result.count;
-    await bot.craft(next, 1, table ?? undefined);
+    bot.crafting = true;
+    try {
+      await bot.craft(next, 1, table ?? undefined);
+    } finally {
+      bot.crafting = false;
+      if (bot.currentWindow) bot.closeWindow(bot.currentWindow); // the craft failed half way
+    }
     await settle(bot);
     // pong: the server's slot updates show the crafted items in the inventory
     await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) >= expected);
@@ -483,6 +489,19 @@ function missingIngredients(bot, item, hasTable) {
   return `I can't craft ${item.name} right now.`;
 }
 
+// Right-clicking one of these opens or toggles it instead of placing the block in hand.
+const REACTS =
+  /(crafting_table|furnace|smoker|chest|barrel|shulker_box|hopper|dispenser|dropper|anvil|loom|grindstone|stonecutter|lectern|lever|_table|_door|_trapdoor|_fence_gate|_button|_bed)$/;
+export const canLeanOn = (block) => block?.boundingBox === "block" && !REACTS.test(block.name);
+
+// While a window is open on the server, it stops sending inventory updates: the bot would no longer
+// see what it picks up. Only craft() uses windows, so any other one is closed at once.
+export function closeStrayWindows(bot) {
+  bot.on("windowOpen", (window) => {
+    if (!bot.crafting) bot.closeWindow(window);
+  });
+}
+
 // Places a block from the inventory on a free spot next to the bot (ground, hill, tree top...).
 // Returns the placed block, or null when no spot within reach is free.
 export async function placeNearby(bot, item) {
@@ -496,7 +515,7 @@ export async function placeNearby(bot, item) {
         const target = feet.offset(dx, dy, dz);
         if (target.equals(feet) || target.equals(head)) continue;
         const below = bot.blockAt(target.offset(0, -1, 0));
-        if (!below || below.boundingBox !== "block" || below.name === "snow" || !free(bot.blockAt(target))) continue;
+        if (!canLeanOn(below) || below.name === "snow" || !free(bot.blockAt(target))) continue;
         if (bot.entity.position.distanceTo(target.offset(0.5, 0.5, 0.5)) > 4) continue;
         spots.push(target);
       }

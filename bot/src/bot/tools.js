@@ -7,6 +7,7 @@ import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
 import { seek } from "./seek.js";
 import {
+  canLeanOn,
   collectDrops,
   craft,
   digBlock,
@@ -499,7 +500,7 @@ async function placeAt(bot, pos, name, creative) {
   await bot.equip(item, "hand");
   for (const [dx, dy, dz] of FACES) {
     const neighbour = bot.blockAt(pos.offset(dx, dy, dz));
-    if (neighbour && neighbour.boundingBox === "block") {
+    if (canLeanOn(neighbour)) {
       await bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz });
       return;
     }
