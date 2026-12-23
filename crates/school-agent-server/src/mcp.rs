@@ -57,7 +57,9 @@ pub struct ManageProject{pub project_id:String,
 #[derive(Deserialize,JsonSchema)]
 pub struct ObjectiveArg{pub project_id:String,
  /// Identifiant d'un objectif de list_objectives (wood, planks, stone…).
- pub objective:String}
+ pub objective:String,
+ /// Identifiant de la zone où le poser ; par défaut, celle de son thème.
+ pub zone:Option<String>}
 #[derive(Deserialize,JsonSchema)]
 pub struct ToggleArg{pub project_id:String,pub enabled:bool}
 #[derive(Deserialize,JsonSchema)]
@@ -335,14 +337,14 @@ out(quality::decide(&self.state,uuid(&a.project_id,"project_id")?,uuid(&a.review
         out(json!(school_agent_core::objectives::objectives()))
     }
 
-    #[tool(description="Pose un objectif Minecraft prédéfini dans sa zone, à la suite du dernier objectif : une Condition sur l'état du bot puis ses actions, sans modèle. Le premier objectif crée aussi le cycle (Horaire chaque minute, Observer) : un plan de survie qui ne refait que ce qui manque.",annotations(read_only_hint=false,destructive_hint=false,idempotent_hint=false,open_world_hint=false))]
+    #[tool(description="Pose un objectif Minecraft prédéfini dans la zone de son thème (ou celle donnée), à la suite du dernier objectif : une Condition sur l'état du bot puis ses actions, sans modèle. Le premier objectif crée aussi le cycle (Horaire chaque minute, Observer) : un plan de survie qui ne refait que ce qui manque.",annotations(read_only_hint=false,destructive_hint=false,idempotent_hint=false,open_world_hint=false))]
     async fn add_objective(&self,Extension(parts):Extension<Parts>,Parameters(a):Parameters<ObjectiveArg>)->ToolResult{
         editor(&parts)?;
         let p=self.project(&parts,&a.project_id).await?;
         if !matches!(p.role.as_deref(),Some("owner"|"admin"|"editor")){return Err("Lecture seule".into())}
         let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
         let palette=environments::palette::for_project(&self.state.db,p.id).await.map_err(|e|e.to_string())?;
-        out(room.with_doc(|doc|crate::canvas_edit::add_objective(doc,p.beta_bounded,&palette,&a.objective))?)
+        out(room.with_doc(|doc|crate::canvas_edit::add_objective(doc,p.beta_bounded,&palette,&a.objective,a.zone.as_deref()))?)
     }
 
     #[tool(description = "Liste les services de l’instance (bases de données, emails, fichiers, applications…), même sans projet. Métadonnées uniquement.", annotations(read_only_hint = true, open_world_hint = false))]

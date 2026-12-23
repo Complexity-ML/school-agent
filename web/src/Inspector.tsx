@@ -1,4 +1,4 @@
-import { quotaPatch, zoneQuota, type ZoneActivity } from "./zones";
+import { deleteZone, cardQuota, quotaPatch, type ZoneActivity } from "./zones";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDownIcon, PlayIcon, RotateCcwIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -258,6 +258,15 @@ export function CardInspector({
   const source=palette?.sources.find(s=>s.id===card.config.environmentId);
   const capability=source?.cards.find(c=>c.config.capabilityId===card.config.capabilityId);
   const paths = suggestions(cd, card);
+  const quota = cardQuota(card);
+  const setQuota = (value: number) => {
+    if (!quota) return;
+    const change = quotaPatch(quota, value, [...cd.cards.values()]);
+    cd.transact(() => {
+      cd.patchCard(card.id, change.card);
+      for (const o of change.others) cd.patchCard(o.id, o.change);
+    });
+  };
   const patch = (key: string, value: unknown) => cd.patchCard(card.id, { config: { ...card.config, [key]: value } });
   const color = (t: string) => catalog.portTypes.find((p) => p.id === t);
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
@@ -284,6 +293,23 @@ export function CardInspector({
       {card.kind.startsWith("source_") && (capability?.kind===card.kind ?
         <Note>{source?.name} · {capability.mode} {capability.fields?.join(", ")}</Note> :
         <Note warn>{t("Source ou opération indisponible. Vérifiez les associations du projet.")}</Note>)}
+      {quota && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="grid gap-0.5">
+            <span className="font-medium">{t("Quota de l'objectif")}</span>
+            <span className="text-xs text-muted-foreground">{t("Le bot agit tant qu'il en a moins.")}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button size="icon" variant="outline" className="size-7" aria-label={t("Diminuer le quota")} disabled={quota.value <= (quota.path === "input.home.width" ? 3 : 1)} onClick={() => setQuota(quota.value - 1)}>
+              −
+            </Button>
+            <span className="min-w-8 text-center font-semibold tabular-nums">{quota.value}</span>
+            <Button size="icon" variant="outline" className="size-7" aria-label={t("Augmenter le quota")} onClick={() => setQuota(quota.value + 1)}>
+              +
+            </Button>
+          </div>
+        </div>
+      )}
       {card.kind==="bounds" && <BatchReviews project={projectId} card={card.id}/>}
 
       <Heading>{t("Entrées et sorties")}</Heading>
@@ -445,17 +471,6 @@ export function ZoneInspector({
   const { members, state, last, running } = activity;
   const count = members.length;
   const patch = (change: Partial<Zone>) => cd.patchZone(zone.id, change);
-  // Zone d'objectif (Condition « input.… < N ») : le compteur change N dans la règle et les libellés.
-  const quota = zoneQuota(zone, members);
-  const setQuota = (value: number) => {
-    if (!quota) return;
-    const change = quotaPatch(zone, quota, value, members);
-    cd.transact(() => {
-      cd.patchCard(quota.card.id, change.card);
-      for (const o of change.others) cd.patchCard(o.id, o.change);
-      patch(change.zone);
-    });
-  };
   const kind = (c: CardInstance) => catalog.cards.find((k) => k.id === c.kind);
   const triggers = [...cd.cards.values()].filter((c) => kind(c)?.family === "trigger");
   const starts = triggers.filter((c) => c.zoneId === zone.id);
@@ -477,23 +492,6 @@ export function ZoneInspector({
       <p className="text-xs text-muted-foreground">
         {count}{t(" carte")}{count > 1 ? "s" : ""}
       </p>
-      {quota && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-          <div className="grid gap-0.5">
-            <span className="font-medium">{t("Quota de l'objectif")}</span>
-            <span className="text-xs text-muted-foreground">{t("Le bot agit tant qu'il en a moins.")}</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button size="icon" variant="outline" className="size-7" aria-label={t("Diminuer le quota")} disabled={quota.value <= (quota.path === "input.home.width" ? 3 : 1)} onClick={() => setQuota(quota.value - 1)}>
-              −
-            </Button>
-            <span className="min-w-8 text-center font-semibold tabular-nums">{quota.value}</span>
-            <Button size="icon" variant="outline" className="size-7" aria-label={t("Augmenter le quota")} onClick={() => setQuota(quota.value + 1)}>
-              +
-            </Button>
-          </div>
-        </div>
-      )}
       <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
         <div className="grid gap-0.5">
           <span className="font-medium">{t("Zone active")}</span>
@@ -564,8 +562,11 @@ export function ZoneInspector({
         ))}
       </div>
       <Separator className="my-2" />
-      <Button variant="destructive" onClick={() => cd.removeZone(zone.id)}>
-        <Trash2Icon />{t(" Supprimer la zone (garde les cartes)")}</Button>
+      <Button variant="outline" onClick={() => cd.ungroupZone(zone.id)}>
+        {t("Enlever le cadre, garder les cartes")}
+      </Button>
+      <Button variant="destructive" onClick={() => deleteZone(cd, zone.id)}>
+        <Trash2Icon />{t(" Supprimer la zone et ses cartes")}</Button>
     </Panel>
   );
 }

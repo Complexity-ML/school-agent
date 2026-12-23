@@ -1,8 +1,16 @@
-import type { CardLive, RunEntry } from "./collab";
+import { toast } from "sonner";
+import type { CanvasDoc, CardLive, RunEntry } from "./collab";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { Zone } from "./types/generated/Zone";
 import type { Wire } from "./types/generated/Wire";
 import { t } from "@/i18n";
+
+/** Supprime la zone et ses cartes ; la notification permet de revenir en arrière. */
+export function deleteZone(cd: CanvasDoc, id: string) {
+  const label = cd.zones.get(id)?.label ?? "";
+  const { cards, restore } = cd.removeZone(id);
+  toast(t("Zone « {0} » supprimée, cartes comprises ({1})", t(label), cards), { duration: 10000, action: { label: t("Rétablir"), onClick: restore } });
+}
 
 export function zoneActivity(zone: Zone, cards: CardInstance[], live: Record<string, unknown>, runs: Record<string,RunEntry>) {
   const members = cards.filter(c=>c.zoneId === zone.id);
@@ -45,28 +53,39 @@ export function groupColumns(cards: CardInstance[], family: (kind:string)=>strin
   return groups;
 }
 
-// Quota d'une zone d'objectif : la première Condition « input.… < N » de la zone (ex. bûches < 8).
-// Le compteur de la zone change N dans la règle, et dans les libellés qui le citent.
-const QUOTA = /^\s*(input\.[\w.]+)\s*<\s*(\d+)\s*$/;
-export function zoneQuota(zone: Zone, cards: CardInstance[]) {
-  for (const card of cards) {
-    if (card.zoneId !== zone.id || card.kind !== "condition") continue;
-    const m = String(card.config?.rule ?? "").match(QUOTA);
-    if (m) return { card, path: m[1], value: Number(m[2]) };
-  }
-  return undefined;
+type Box = { x: number; y: number; width: number; height: number };
+const GAP = 40;
+const hit = (a: Box, b: Box) => a.x < b.x + b.width + GAP && b.x < a.x + a.width + GAP && a.y < b.y + b.height + GAP && b.y < a.y + a.height + GAP;
+
+/** Place libre la plus proche de `box` : une nouvelle zone ne se pose jamais sur une autre. */
+export function freeSpot(box: Box, taken: Box[]): Box {
+  const xs = [box.x, ...taken.flatMap((b) => [b.x - box.width - GAP, b.x + b.width + GAP])];
+  const ys = [box.y, ...taken.flatMap((b) => [b.y - box.height - GAP, b.y + b.height + GAP])];
+  const spots = xs.flatMap((x) => ys.map((y) => ({ ...box, x, y }))).filter((s) => !taken.some((b) => hit(s, b)));
+  const far = (s: Box) => Math.hypot(s.x - box.x, s.y - box.y);
+  return spots.reduce((a, b) => (far(b) < far(a) ? b : a));
 }
 
-/** Nouvelles valeurs pour passer le quota à `value` : règle de la Condition, libellés, et pour la maison
+export const zoneAt = (zones: Iterable<Zone>, p: { x: number; y: number }) =>
+  [...zones].find((z) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height);
+
+// Quota d'un objectif : une carte Condition « input.… < N » (ex. bûches < 8).
+// Le compteur de la carte change N dans la règle, et dans le libellé qui le cite.
+const QUOTA = /^\s*(input\.[\w.]+)\s*<\s*(\d+)\s*$/;
+export function cardQuota(card: CardInstance) {
+  const m = card.kind === "condition" && String(card.config?.rule ?? "").match(QUOTA);
+  return m ? { card, path: m[1], value: Number(m[2]) } : undefined;
+}
+
+/** Nouvelles valeurs pour passer le quota à `value` : règle et libellé de la Condition, et pour la maison
  *  (`input.home.width < N`) la largeur et la profondeur de la carte « Construire / agrandir la maison ». */
-export function quotaPatch(zone: Zone, quota: NonNullable<ReturnType<typeof zoneQuota>>, value: number, cards: CardInstance[] = []) {
+export function quotaPatch(quota: NonNullable<ReturnType<typeof cardQuota>>, value: number, cards: CardInstance[] = []) {
   const home = quota.path === "input.home.width";
   const n = home ? Math.max(3, Math.min(15, Math.round(value))) : Math.max(1, Math.min(999, Math.round(value)));
   const swap = (text: string) => text.replace(new RegExp(`\\b${quota.value}\\b`, "g"), String(n));
-  const builds = home ? cards.filter((c) => c.zoneId === zone.id && c.kind === "mc_build_home") : [];
+  const builds = home ? cards.filter((c) => c.zoneId === quota.card.zoneId && c.kind === "mc_build_home") : [];
   return {
     card: { label: swap(quota.card.label), config: { ...quota.card.config, rule: `${quota.path} < ${n}` } },
-    zone: { label: swap(zone.label) },
     others: builds.map((c) => ({ id: c.id, change: { config: { ...c.config, width: n, depth: n } } })),
   };
 }

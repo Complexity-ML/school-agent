@@ -1,4 +1,4 @@
-//! Objectifs Minecraft prédéfinis : une zone toute faite que l'élève pose depuis la palette.
+//! Objectifs Minecraft prédéfinis : une ligne toute faite que l'élève pose depuis la palette.
 //! Chaque objectif est une Condition « pas encore atteint ? » sur l'état du bot, puis ses actions.
 //! Enchaînés sous un Horaire, ils forment un plan de survie qui ne refait que ce qui manque,
 //! sans modèle (0 token).
@@ -10,8 +10,10 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub struct Objective {
     pub id: &'static str,
-    /// Libellé de la zone.
+    /// Libellé de la carte Condition.
     pub label: &'static str,
+    /// Zone où il se range, avec les autres objectifs du même thème.
+    pub theme: &'static str,
     pub description: &'static str,
     /// Règle de la carte Condition : vraie tant que l'objectif n'est pas atteint.
     pub rule: &'static str,
@@ -21,8 +23,8 @@ pub struct Objective {
     pub first: bool,
 }
 
-fn objective(id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
-    Objective { id, label, description, rule, steps, first: false }
+fn objective(theme: &'static str, id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
+    Objective { id, label, theme, description, rule, steps, first: false }
 }
 
 impl Objective {
@@ -32,29 +34,35 @@ impl Objective {
     }
 }
 
+/// Le cycle (Horaire, Observer) commence dans la zone de sécurité.
+pub const SAFETY: &str = "Départ et sécurité";
+const WOOD: &str = "Bois";
+const TOOLS: &str = "Outils";
+const HOME: &str = "Maison";
+
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
     vec![
-        objective("shelter", "Abri : la nuit ou face aux monstres", "Le bot se met à l'abri tant qu'il fait nuit ou qu'un monstre est proche : abri d'urgence au début, sa maison ensuite. Passe avant les autres objectifs.", "input.sensors.danger == true",
+        objective(SAFETY, "shelter", "Abri : la nuit ou face aux monstres", "Le bot se met à l'abri tant qu'il fait nuit ou qu'un monstre est proche : abri d'urgence au début, sa maison ensuite. Passe avant les autres objectifs.", "input.sensors.danger == true",
             vec![("mc_take_shelter", json!({}))]).first(),
-        objective("eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
-        objective("wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
+        objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
+        objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
             vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]),
-        objective("planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.planks < 8",
+        objective(WOOD, "planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.planks < 8",
             vec![("mc_craft_item", json!({ "item": "planks", "count": 8 }))]),
-        objective("sticks", "Bâtons : 4", "Le bot fabrique des bâtons tant qu'il en a moins de 4.", "input.inventory.stick < 4",
+        objective(WOOD, "sticks", "Bâtons : 4", "Le bot fabrique des bâtons tant qu'il en a moins de 4.", "input.inventory.stick < 4",
             vec![("mc_craft_item", json!({ "item": "stick", "count": 4 }))]),
-        objective("wooden_pickaxe", "Outil : pioche en bois", "Le bot fabrique une pioche en bois s'il n'en a pas.", "input.inventory.wooden_pickaxe < 1",
+        objective(TOOLS, "wooden_pickaxe", "Outil : pioche en bois", "Le bot fabrique une pioche en bois s'il n'en a pas.", "input.inventory.wooden_pickaxe < 1",
             vec![("mc_craft_item", json!({ "item": "wooden_pickaxe" }))]),
-        objective("stone", "Pierre : 8", "Le bot mine de la pierre tant qu'il a moins de 8 pierres taillées.", "input.inventory.cobblestone < 8",
+        objective(TOOLS, "stone", "Pierre : 8", "Le bot mine de la pierre tant qu'il a moins de 8 pierres taillées.", "input.inventory.cobblestone < 8",
             vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]),
-        objective("stone_sword", "Arme : épée en pierre", "Le bot fabrique une épée en pierre s'il n'en a pas.", "input.inventory.stone_sword < 1",
+        objective(TOOLS, "stone_sword", "Arme : épée en pierre", "Le bot fabrique une épée en pierre s'il n'en a pas.", "input.inventory.stone_sword < 1",
             vec![("mc_craft_item", json!({ "item": "stone_sword" }))]),
-        objective("stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas.", "input.inventory.stone_pickaxe < 1",
+        objective(TOOLS, "stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas.", "input.inventory.stone_pickaxe < 1",
             vec![("mc_craft_item", json!({ "item": "stone_pickaxe" }))]),
-        objective("home", "Logement : maison 5×5", "Le bot construit sa maison 5×5 au même endroit, petit à petit avec ses planches ; montez le quota pour l'agrandir.", "input.home.width < 5",
+        objective(HOME, "home", "Logement : maison 5×5", "Le bot construit sa maison 5×5 au même endroit, petit à petit avec ses planches ; montez le quota pour l'agrandir.", "input.home.width < 5",
             vec![("mc_build_home", json!({ "width": 5, "depth": 5, "height": 2, "material": "planks" }))]),
-        objective("furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
+        objective(TOOLS, "furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
             vec![("mc_craft_item", json!({ "item": "furnace" }))]),
     ]
 }

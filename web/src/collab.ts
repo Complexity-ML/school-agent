@@ -107,7 +107,30 @@ export class CanvasDoc {
     });
   }
 
+  /** Supprime une zone avec ses cartes et leurs fils. Renvoie de quoi tout remettre. */
   removeZone(id: string) {
+    const zone = this.zones.get(id);
+    const cards = [...this.cards.values()].filter((c) => c.zoneId === id);
+    const ids = new Set(cards.map((c) => c.id));
+    const wires = [...this.wires.values()].filter((w) => ids.has(w.source) || ids.has(w.target));
+    const listeners = [...this.zones.values()].filter((z) => z.id !== id && ids.has(z.listenTo ?? ""));
+    this.transact(() => {
+      for (const c of cards) this.removeCard(c.id);
+      this.zones.delete(id);
+    });
+    const restore = () =>
+      this.transact(() => {
+        if (zone) this.zones.set(id, zone);
+        for (const c of cards) this.cards.set(c.id, c);
+        // Un fil vers une carte supprimée entre-temps ne revient pas.
+        for (const w of wires) if (this.cards.has(w.source) && this.cards.has(w.target)) this.wires.set(w.id, w);
+        for (const { id: z, listenTo, entryCard } of listeners) this.patchZone(z, { listenTo, entryCard });
+      });
+    return { cards: cards.length, restore };
+  }
+
+  /** Enlève seulement le cadre : les cartes restent, hors zone. */
+  ungroupZone(id: string) {
     this.transact(() => {
       this.zones.delete(id);
       for (const c of this.cards.values()) if (c.zoneId === id) this.cards.set(c.id, { ...c, zoneId: undefined });
