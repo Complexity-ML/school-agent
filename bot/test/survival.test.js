@@ -271,13 +271,13 @@ test("the bot hides only from monsters stronger than it, given its health and we
   assert.equal(outmatched(bot), false, "night alone");
   face("zombie");
   assert.equal(outmatched(bot), false, "bare hands against one zombie");
-  face("zombie", "zombie", "zombie");
-  assert.equal(outmatched(bot), false, "bare hands against three, unhurt: it tries");
   bot.health = 14;
-  assert.equal(outmatched(bot), true, "it is losing");
+  assert.equal(outmatched(bot), true, "bare hands, already losing to a single zombie");
   bot.health = 20;
-  face(...Array(5).fill("zombie"));
-  assert.equal(outmatched(bot), true, "more than twice its strength: no fight");
+  face("zombie", "zombie");
+  assert.equal(outmatched(bot), true, "bare hands against two: no fight");
+  bot.inventory.items = () => [{ name: "stone_pickaxe" }];
+  assert.equal(outmatched(bot), false, "a pickaxe is better than nothing");
   bot.inventory.items = () => [{ name: "stone_sword" }];
   face("zombie", "skeleton", "spider");
   assert.equal(outmatched(bot), false, "a stone sword against three");
@@ -326,4 +326,18 @@ test("digs with the right tool in hand, feet on the ground, whatever the walk le
   setTimeout(() => (bot.entity.onGround = true), 200);
   await digBlock(bot, { name: "coal_ore", material: "mineable/pickaxe", canHarvest: (type) => type === 2 });
   assert.deepEqual(events, ["stone_pickaxe, on the ground: true"]);
+});
+
+test("a bot with no order running hides at once from stronger monsters", async () => {
+  const { startUpkeep } = await import("../src/bot/survival.js");
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, health: 12, inventory: { items: () => [] }, entities: {} };
+  let hidden = 0;
+  const agent = { idle: true, takeTurn: async (action) => action() };
+  const stop = startUpkeep(bot, { agent, reinforce: async () => null, hide: async () => ++hidden });
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(hidden, 0, "nothing around");
+  bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(2, 64, 0) };
+  await new Promise((r) => setTimeout(r, 600));
+  stop();
+  assert.ok(hidden > 0);
 });

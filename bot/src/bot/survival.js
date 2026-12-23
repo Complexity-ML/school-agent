@@ -47,6 +47,7 @@ const FOODS = [
   "rabbit",
   "chicken",
   "potato",
+  "rotten_flesh", // last resort: it feeds a little, better than starving
 ];
 
 const tier = (name) => {
@@ -136,10 +137,11 @@ export function refuge(bot) {
 }
 
 // Are the monsters around stronger than the bot? Neither the night nor a lone zombie stops the work:
-// it fights and carries on. Its strength is how many ordinary monsters it can take on, from its health
-// and its best weapon: two with bare hands, four with a stone sword, half as many at half health.
+// it fights and carries on. Its strength is how many zombies it can take on, from its health and what
+// its best weapon does: not even one with bare hands, three with a stone sword.
 // It gives them a fight first: it hides once it is losing, or at once from twice its strength.
 const LOSING = 14;
+const ZOMBIES_PER_DAMAGE = 0.7;
 const FIGHT_RADIUS = 8;
 const STRONG_FOES = { creeper: 2, witch: 2, cave_spider: 2, vindicator: 3, evoker: 4, piglin_brute: 4, ravager: 6, warden: 20 };
 export function outmatched(bot) {
@@ -147,15 +149,7 @@ export function outmatched(bot) {
   const foes = hostilesNear(bot, FIGHT_RADIUS).reduce((n, e) => n + (STRONG_FOES[e.name] ?? 1), 0);
   if (!foes) return false;
   const health = bot.health ?? 20;
-  const weapon = bestWeapon(bot);
-  const arm = weapon
-    ? 3 +
-      Math.max(
-        0,
-        WEAPON_TIERS.findIndex((t) => weapon.name.startsWith(t)),
-      )
-    : 2;
-  const strength = (health / 20) * arm;
+  const strength = (health / 20) * ZOMBIES_PER_DAMAGE * damageOf(bestWeapon(bot)?.name);
   return health <= 6 || foes > 2 * strength || (health <= LOSING && foes > strength);
 }
 
@@ -668,11 +662,17 @@ export function hostilesNear(bot, radius = 16) {
     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
 }
 
-const WEAPON_TIERS = ["wooden", "stone", "iron", "diamond", "netherite"];
+// What a blow does with each tool, at the pace the reflexes strike. Anything beats bare hands.
+const DAMAGE = { sword: 4, axe: 4, pickaxe: 2, shovel: 2 };
+const HARDER = { stone: 1, iron: 2, diamond: 3, netherite: 4 };
+export function damageOf(name = "") {
+  const [, material, kind] = name.match(/^(\w+)_(sword|axe|pickaxe|shovel)$/) ?? [];
+  return kind ? DAMAGE[kind] + (HARDER[material] ?? 0) : 1;
+}
+
 function bestWeapon(bot) {
-  const weapons = (bot.inventory?.items() ?? []).filter((i) => i.name.endsWith("_sword") || i.name.endsWith("_axe"));
-  weapons.sort((a, b) => (a.name.endsWith("_sword") ? 0 : 1) - (b.name.endsWith("_sword") ? 0 : 1) || tier(a.name) - tier(b.name));
-  return weapons[0];
+  const arms = (bot.inventory?.items() ?? []).filter((i) => damageOf(i.name) > 1);
+  return arms.sort((a, b) => damageOf(b.name) - damageOf(a.name) || b.name.endsWith("_sword") - a.name.endsWith("_sword"))[0];
 }
 
 export async function equipWeapon(bot) {
@@ -685,8 +685,16 @@ export async function equipWeapon(bot) {
 // Between two orders, by day, the bot looks after its house on its own (reinforce_home).
 const UPKEEP_RANGE = 48;
 const UPKEEP_PAUSE_MS = 5 * 60 * 1000; // after a pass that failed
-export function startUpkeep(bot, { agent, reinforce, report = () => {} }) {
+export function startUpkeep(bot, { agent, reinforce, hide, report = () => {} }) {
   let pausedUntil = 0;
+  // Stronger monsters while no order is running: hide now, not when the next card says so.
+  const guard = setInterval(() => {
+    if (bot.entity && agent.idle && outmatched(bot))
+      agent
+        .takeTurn(hide)
+        .then(report)
+        .catch((error) => report(error.message));
+  }, 500);
   const timer = setInterval(async () => {
     const home = bot.home?.();
     if (!home || !bot.entity || !agent.idle || Date.now() < pausedUntil) return;
@@ -701,7 +709,10 @@ export function startUpkeep(bot, { agent, reinforce, report = () => {} }) {
       report(error.message);
     }
   }, 5000);
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(guard);
+    clearInterval(timer);
+  };
 }
 
 export function startReflexes(bot, { getConfig, report = () => {} }) {

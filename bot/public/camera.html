@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>School Agent camera</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #000;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #hud {
+        --icon: clamp(9px, 1.5vw, 26px);
+        position: fixed;
+        inset: auto 0 3%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(var(--icon) * 0.4);
+        pointer-events: none;
+        font:
+          600 calc(var(--icon) * 0.62) / 1 system-ui,
+          sans-serif;
+        color: #fff;
+      }
+      #vitals {
+        display: flex;
+        gap: calc(var(--icon) * 1.2);
+        padding: calc(var(--icon) * 0.4) calc(var(--icon) * 0.7);
+        border-radius: calc(var(--icon) * 0.5);
+        background: rgb(0 0 0 / 0.55);
+      }
+      #bag {
+        display: flex;
+        gap: calc(var(--icon) * 0.15);
+      }
+      .slot {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: calc(var(--icon) * 2);
+        height: calc(var(--icon) * 2);
+        border: 1px solid rgb(255 255 255 / 0.25);
+        border-radius: calc(var(--icon) * 0.25);
+        background: rgb(0 0 0 / 0.55);
+        text-shadow: 0 1px 2px #000;
+      }
+      .slot.held {
+        border: 2px solid #fff;
+      }
+      .slot img {
+        width: 72%;
+        height: 72%;
+        object-fit: cover;
+        object-position: top;
+        image-rendering: pixelated;
+      }
+      .slot .name {
+        overflow: hidden;
+        max-width: 94%;
+        font-size: 70%;
+      }
+      .slot .count {
+        position: absolute;
+        right: 6%;
+        bottom: 6%;
+      }
+      .slot .change {
+        position: absolute;
+        bottom: 104%;
+        padding: 0.15em 0.35em;
+        border-radius: 0.4em;
+        background: rgb(0 0 0 / 0.7);
+        color: #8df58d;
+      }
+      .slot .change.less {
+        color: #ffb27a;
+      }
+      #vitals[hidden],
+      .bar[hidden] {
+        display: none;
+      }
+      .bar {
+        display: flex;
+        gap: calc(var(--icon) * 0.08);
+      }
+      .bar svg {
+        width: var(--icon);
+        height: var(--icon);
+      }
+      .low {
+        animation: low 0.8s ease-in-out infinite alternate;
+      }
+      @keyframes low {
+        to {
+          opacity: 0.45;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .low {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud">
+      <div id="bag"></div>
+      <div id="vitals" hidden>
+        <div class="bar" id="health" role="img"></div>
+        <div class="bar" id="food" role="img"></div>
+        <div class="bar" id="air" role="img"></div>
+      </div>
+    </div>
+    <script src="index.js"></script>
+    <script>
+      // Ten icons for 20 points, as in the game: a full one is worth 2, a half one 1.
+      const BARS = {
+        health: { name: "Health", color: "#ff3b3b", path: "M8 14 1.8 7.8A3.7 3.7 0 0 1 7 2.6l1 1 1-1a3.7 3.7 0 0 1 5.2 5.2z" },
+        food: {
+          name: "Food",
+          color: "#f0a040",
+          path: "M9.5 1.5a5 5 0 0 0-4.6 6.9L3.6 9.7a1.9 1.9 0 1 0-1.2 2.6 1.9 1.9 0 1 0 2.9 1l1.6-1.5A5 5 0 1 0 9.5 1.5z",
+        },
+        air: { name: "Air", color: "#58c7ff", path: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z" },
+      };
+      const LOW = 6;
+      const icon = ({ color, path }, points) =>
+        `<svg viewBox="0 0 16 16"><path d="${path}" fill="#3a3a3a" stroke="#000" stroke-width="1"/>` +
+        (points > 0 ? `<path d="${path}" fill="${color}"${points === 1 ? ' style="clip-path:inset(0 50% 0 0)"' : ""}/>` : "") +
+        "</svg>";
+      function draw(values) {
+        document.getElementById("vitals").hidden = false;
+        for (const [id, bar] of Object.entries(BARS)) {
+          const node = document.getElementById(id);
+          const value = values[id];
+          node.innerHTML = Array.from({ length: 10 }, (_, i) => icon(bar, Math.max(0, Math.min(2, value - 2 * i)))).join("");
+          node.setAttribute("aria-label", `${bar.name} ${value}/20`);
+          node.classList.toggle("low", value <= LOW);
+          if (id === "air") node.hidden = value >= 20; // only under water, as in the game
+        }
+      }
+
+      // The bag opens when its content changes, with what came in or went out, then folds back to
+      // the item in hand.
+      const SLOTS = 9;
+      const OPEN_MS = 5000;
+      let before = null; // item -> count
+      const changes = new Map(); // item -> { by, until }
+      let latest = null;
+      function drawBag() {
+        const { bag, held } = latest;
+        const now = Date.now();
+        for (const [name, c] of changes) if (c.until < now) changes.delete(name);
+        // What changed first, then the rest; in the bag's own order, so that slots do not jump about.
+        const rank = (i) => (changes.has(i.name) || i.name === held ? 0 : 1);
+        const shown = changes.size ? new Set([...bag].sort((a, b) => rank(a) - rank(b)).slice(0, SLOTS)) : new Set(bag.filter((i) => i.name === held));
+        document.getElementById("bag").replaceChildren(
+          ...bag
+            .filter((i) => shown.has(i))
+            .map((item) => {
+              const slot = document.createElement("div");
+              slot.className = item.name === held ? "slot held" : "slot";
+              const add = (tag, cls, text) => Object.assign(slot.appendChild(document.createElement(tag)), { className: cls, textContent: text });
+              if (item.icon) Object.assign(slot.appendChild(new Image()), { src: item.icon, alt: item.name });
+              else add("span", "name", item.name.replaceAll("_", " "));
+              if (item.count > 1) add("span", "count", item.count);
+              const by = changes.get(item.name)?.by;
+              if (by) add("span", by > 0 ? "change" : "change less", by > 0 ? `+${by}` : `−${-by}`);
+              return slot;
+            }),
+        );
+      }
+      function follow(values) {
+        latest = values;
+        const counts = new Map(values.bag.map((i) => [i.name, i.count]));
+        if (before)
+          for (const name of new Set([...before.keys(), ...counts.keys()])) {
+            const by = (counts.get(name) ?? 0) - (before.get(name) ?? 0);
+            if (by) changes.set(name, { by: (changes.get(name)?.by ?? 0) + by, until: Date.now() + OPEN_MS });
+          }
+        before = counts;
+        drawBag();
+      }
+      setInterval(() => latest && changes.size && drawBag(), 500);
+      new EventSource("vitals").onmessage = (e) => {
+        const values = JSON.parse(e.data);
+        draw(values);
+        follow(values);
+      };
+    </script>
+  </body>
+</html>

@@ -22,6 +22,7 @@ import {
   inventoryCounts,
   placeWithRoom,
   DANGER_DISTANCE,
+  outmatched,
   refuge,
   sensors,
   alarm,
@@ -184,6 +185,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     const door = bot.blockAt(at);
     if (door?.name.endsWith("_door") && door.getProperties?.().open) await bot.activateBlock(door);
   }
+
+  // Out of sight at a run: monsters are slower than a running bot. As far as it gets, no complaint.
+  const runFrom = (foe) =>
+    travel(bot, new goals.GoalInvert(new goals.GoalFollow(foe, SAFE_DISTANCE)), "somewhere safe", 10000, { watch: false }).catch(() => {});
 
   // Emergency shelter: the cells around those the bot stands in (feet and head), and a roof.
   function shelterCells() {
@@ -393,6 +398,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const started = Date.now();
       const placed = [];
       const house = refuge(bot);
+      // A creeper would blow the shelter up with the bot in it; without blocks there is no shelter: run.
+      const blocks = SHELTER_BLOCKS.reduce((n, b) => n + countItem(b), 0);
+      const foe = hostilesNear(bot, DANGER_DISTANCE)[0];
+      if (!house && foe && (blocks < HUT_BLOCKS || foe.name === "creeper")) await runFrom(foe);
       if (house) {
         const door = new Vec3(house.origin.x + Math.floor(house.width / 2), house.origin.y, house.origin.z);
         const inside = door.offset(0, 0, Math.floor(house.depth / 2));
@@ -540,13 +549,16 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
   };
 
-  const { dig_block: gather, build_home: build } = tools;
+  const { dig_block: gather, build_home: build, take_shelter: hide } = tools;
   // Out of breath: up to the air before anything else, or every action would stop at once.
   for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter", "explore", "hunt"]) {
     const work = tools[name];
     tools[name] = async (args) => {
       await surface(bot);
-      return work(args);
+      // Never starts a job under the blows of stronger monsters: safe first.
+      const hid = name !== "take_shelter" && outmatched(bot) ? `${await hide()} ` : "";
+      const result = await work(args);
+      return hid && typeof result === "string" ? hid + result : result;
     };
   }
 
@@ -614,6 +626,8 @@ const STRONG = "cobblestone";
 const STONE_RESERVE = 8;
 const SHELTER_MAX_MS = 2 * 60 * 1000;
 const RECOVERED = 18; // health at which the bot leaves its shelter
+const HUT_BLOCKS = 6;
+const SAFE_DISTANCE = 20;
 const SHELTER_BLOCKS = ["dirt", "cobblestone", "planks"];
 
 const FACES = [

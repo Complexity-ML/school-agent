@@ -16,7 +16,7 @@ index baf11fe..2a66660 100644
      return false
    }
 diff --git a/node_modules/prismarine-viewer/lib/mineflayer.js b/node_modules/prismarine-viewer/lib/mineflayer.js
-index 06634bf..4deb0a1 100644
+index 06634bf..aa003d0 100644
 --- a/node_modules/prismarine-viewer/lib/mineflayer.js
 +++ b/node_modules/prismarine-viewer/lib/mineflayer.js
 @@ -1,7 +1,7 @@
@@ -24,11 +24,19 @@ index 06634bf..4deb0a1 100644
  const { WorldView } = require('../viewer')
  
 -module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, prefix = '' }) => {
-+module.exports = (bot, { viewDistance = 6, firstPerson = false, follow = false, port = 3000, prefix = '' }) => {
++module.exports = (bot, { viewDistance = 6, firstPerson = false, follow = false, port = 3000, prefix = '', routes = () => {} }) => {
    const express = require('express')
  
    const app = express()
-@@ -61,6 +61,16 @@ module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, pre
+@@ -10,6 +10,7 @@ module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, pre
+   const io = require('socket.io')(http, { path: prefix + '/socket.io' })
+ 
+   const { setupRoutes } = require('./common')
++  routes(app) // page et données de l'application, avant les fichiers par défaut
+   setupRoutes(app, prefix)
+ 
+   const sockets = []
+@@ -61,6 +62,16 @@ module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, pre
      }
  
      function botPosition () {

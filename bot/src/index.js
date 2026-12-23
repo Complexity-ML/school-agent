@@ -15,6 +15,7 @@ import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
 import { avoidDeepWater, startBreathing } from "./bot/breath.js";
+import { vitalsRoutes } from "./bot/vitals.js";
 import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
 import { tidyMoves } from "./bot/moves.js";
@@ -100,7 +101,7 @@ function connect() {
       [thirdPersonPort, { follow: true }],
     ]) {
       if (!port) continue;
-      startViewer(bot, { port, ...options });
+      startViewer(bot, { port, routes: vitalsRoutes(bot), ...options });
       viewers.push(bot.viewer); // each viewer replaces bot.viewer: keep each one
       release.push(bot.viewer.close);
     }
@@ -118,7 +119,7 @@ function connect() {
       gate,
       log: (line) => console.log(`  ${line}`),
     });
-    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, report: (text) => hub.reflex(text) }));
+    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, hide: executors.take_shelter, report: (text) => hub.reflex(text) }));
     hub.attach(agent, executors, {
       ping: () => serverReady(bot),
       state: () => ({
