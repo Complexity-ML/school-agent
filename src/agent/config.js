@@ -2,7 +2,7 @@
 // The builder page and the MCP server both edit this, the agent loop reads it.
 import fs from "node:fs";
 import path from "node:path";
-import { TOOL_DEFINITIONS } from "./tools.js";
+import { TOOL_DEFINITIONS } from "../bot/tools.js";
 
 export const ALL_TOOLS = TOOL_DEFINITIONS.map((t) => t.function.name);
 

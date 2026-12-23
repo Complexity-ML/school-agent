@@ -1,5 +1,5 @@
 // The agent loop: a request or a goal in, a chain of tool calls on Token Factory, an answer out.
-import { FINISH_TOOL, TOOL_DEFINITIONS } from "./tools.js";
+import { FINISH_TOOL, TOOL_DEFINITIONS } from "../bot/tools.js";
 
 export const SYSTEM_PROMPT = `You are School Agent, a friendly helper inside a Minecraft world used in a classroom.
 Students give you orders in plain language. Use the tools to act, then answer in one or two short sentences.

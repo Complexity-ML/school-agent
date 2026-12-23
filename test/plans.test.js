@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLAN_FORMAT, buildOrder, parsePlan } from "../src/plans.js";
+import { PLAN_FORMAT, buildOrder, parsePlan } from "../src/bot/plans.js";
 
 test("the documented example parses", () => {
   const plan = parsePlan(PLAN_FORMAT);

@@ -1,9 +1,9 @@
 // The hub: every order, from the game chat, the teacher panel or the MCP server, goes
 // through here. It runs the agent, keeps its live status (including the state of each
 // card) and sends every event to one stream that the panel shows and MCP can read.
-import { ALL_TOOLS, MODELS } from "./config.js";
-import { providerInfo } from "./providers.js";
-import { TOOL_DEFINITIONS } from "./tools.js";
+import { ALL_TOOLS, MODELS } from "../agent/config.js";
+import { providerInfo } from "../agent/providers.js";
+import { TOOL_DEFINITIONS } from "../bot/tools.js";
 
 const REFUSED = /^(The teacher did not approve|My rules forbid|The tool .* is not one of my cards)/;
 const FAILED = /^(Failed:|Unknown tool|The arguments were not valid)/;

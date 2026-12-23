@@ -27,21 +27,21 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
               Mineflayer bot acts in the world, result goes back to the model
 ```
 
-- `src/agent.js`: the loop. It sends the request and the tool list to Token Factory,
+- `src/agent/agent.js`: the loop. It sends the request and the tool list to Token Factory,
   runs the tool calls the model returns, and feeds the results back, for at most 6 steps.
-- `src/tools.js`: the 9 tools (look around, inventory, come to a player, follow, go to,
+- `src/bot/tools.js`: the 9 tools (look around, inventory, come to a player, follow, go to,
   stop, dig, place, say) as JSON schemas, and their Mineflayer implementations.
-- `src/approval.js`: the optional teacher approval rule.
-- `src/config.js`: the agent's cards (name, provider, model, instructions, tools, rules).
-- `src/providers.js`: Nebius Token Factory by default; any OpenAI-compatible API or a
+- `src/classroom/approval.js`: the optional teacher approval rule.
+- `src/agent/config.js`: the agent's cards (name, provider, model, instructions, tools, rules).
+- `src/agent/providers.js`: Nebius Token Factory by default; any OpenAI-compatible API or a
   local Ollama also work. Keys stay in the server's environment.
-- `src/hub.js`: every order (game chat, panel, MCP) goes through it; it keeps the live
+- `src/classroom/hub.js`: every order (game chat, panel, MCP) goes through it; it keeps the live
   status of the run and of each card, and one event stream.
-- `src/mcp.js`: a closed MCP server at `/mcp`. An MCP client (Claude, for example) can
+- `src/classroom/mcp.js`: a closed MCP server at `/mcp`. An MCP client (Claude, for example) can
   read and program this agent, look at its world, give it orders or goals, stop it and
   read its status and activity. It acts with a student's rights: it can never approve
   an action, read a key, or reach anything outside the game.
-- `src/panel.js` and `public/`: the teacher panel, a web page with the bot's camera in
+- `src/classroom/panel.js` and `public/`: the teacher panel, a web page with the bot's camera in
   full screen, a command bar, the agent's last steps and the approval prompt.
 
 Token Factory is called directly through its OpenAI-compatible API

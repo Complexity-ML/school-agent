@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Agent } from "../src/agent.js";
-import { ApprovalGate } from "../src/approval.js";
-import { normalize } from "../src/config.js";
+import { Agent } from "../src/agent/agent.js";
+import { ApprovalGate } from "../src/classroom/approval.js";
+import { normalize } from "../src/agent/config.js";
 
 const toolCall = (name, args) => ({
   role: "assistant",

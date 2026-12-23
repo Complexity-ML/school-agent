@@ -1,8 +1,8 @@
 // Health: a real ping/pong with every part of School Agent, every few seconds.
 // Each check returns { ok, ms, detail }. The panel shows them as status lights and
 // the MCP status includes them.
-import { serverReady } from "./survival.js";
-import { PROVIDERS } from "./providers.js";
+import { serverReady } from "../bot/survival.js";
+import { PROVIDERS } from "../agent/providers.js";
 
 const timed = async (fn) => {
   const t0 = performance.now();

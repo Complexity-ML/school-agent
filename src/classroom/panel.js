@@ -18,7 +18,7 @@ export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, st
     next();
   });
 
-  app.use(express.static(fileURLToPath(new URL("../public", import.meta.url))));
+  app.use(express.static(fileURLToPath(new URL("../../public", import.meta.url))));
 
   app.get("/api/config", (_req, res) => res.json({ viewerPort, thirdPersonPort, teacher }));
   app.get("/api/status", (_req, res) => res.json(hub.status()));

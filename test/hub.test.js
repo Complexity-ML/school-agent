@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ApprovalGate } from "../src/approval.js";
-import { normalize } from "../src/config.js";
-import { Hub } from "../src/hub.js";
-import { buildMcpServer } from "../src/mcp.js";
+import { ApprovalGate } from "../src/classroom/approval.js";
+import { normalize } from "../src/agent/config.js";
+import { Hub } from "../src/classroom/hub.js";
+import { buildMcpServer } from "../src/classroom/mcp.js";
 
 function memoryStore(initial = {}) {
   let config = normalize(initial);

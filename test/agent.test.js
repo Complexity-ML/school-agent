@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Agent } from "../src/agent.js";
-import { ApprovalGate } from "../src/approval.js";
-import { ALL_TOOLS, normalize } from "../src/config.js";
+import { Agent } from "../src/agent/agent.js";
+import { ApprovalGate } from "../src/classroom/approval.js";
+import { ALL_TOOLS, normalize } from "../src/agent/config.js";
 
 // An agent whose rule card makes dig_block and place_block wait for the teacher.
 const withApproval = () => normalize({ tools: ALL_TOOLS, approval: ["dig_block", "place_block"], forbiddenBlocks: [] });
