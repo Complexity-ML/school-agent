@@ -16,6 +16,7 @@ import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
 import { avoidDeepWater, startBreathing } from "./bot/breath.js";
 import { followCamera } from "./bot/camera.js";
+import { watchHand } from "./bot/hand.js";
 import { vitalsRoutes } from "./bot/vitals.js";
 import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
@@ -97,12 +98,13 @@ function connect() {
     movements.exclusionAreasBreak.push((block) => (inHomeShell(bot.home(), block.position) ? 100 : 0));
     bot.pathfinder.setMovements(movements);
     const viewers = [];
+    const hand = watchHand(bot);
     for (const [port, options] of [
       [viewerPort, { firstPerson: true }],
       [thirdPersonPort, { follow: followCamera(bot) }],
     ]) {
       if (!port) continue;
-      startViewer(bot, { port, routes: vitalsRoutes(bot), ...options });
+      startViewer(bot, { port, routes: vitalsRoutes(bot), hand, ...options });
       viewers.push(bot.viewer); // each viewer replaces bot.viewer: keep each one
       release.push(bot.viewer.close);
     }
