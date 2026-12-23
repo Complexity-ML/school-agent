@@ -24,9 +24,11 @@ const HEADINGS = [
   [0, -1],
 ];
 
+// Only when the plan has a strategy that brings the bot home at night: it would be called back on the way.
 const NIGHT = "it is night, I stay near my house";
+const stayTonight = (bot, spot) => Boolean(bot.strategies?.watches("farTonight")) && tooFarTonight(bot, spot);
 function walkTo(bot, x, z, what) {
-  if (tooFarTonight(bot, { x, z })) throw new Alarmed(`I put off the trip to ${what}: ${NIGHT}.`);
+  if (stayTonight(bot, { x, z })) throw new Alarmed(`I put off the trip to ${what}: ${NIGHT}.`);
   return travel(bot, new goals.GoalNearXZ(x, z, 6), what, LEG_MS);
 }
 
@@ -78,25 +80,25 @@ export function nextPlace(base, { reached = [], missed = [] } = {}, from = base)
   }
 }
 
-// What is worth a trip, in the order the bot needs it.
-const WANTED = ["coal_ore", "iron_ore", "gold_ore", "lapis_ore", "diamond_ore"];
+// What to look for, unless the card says otherwise.
+const WANTED = "coal_ore, iron_ore, gold_ore, lapis_ore, diamond_ore";
 const MISSES = 3; // places out of reach (sea, cliff) tried in one go
-const FIT = { health: 16, food: 12, damage: 4 };
+const ARMED = 4; // damage of the weakest weapon worth leaving with
 
 // Why the bot should not leave yet, or null.
-export function notReady(bot) {
-  if (tooFarTonight(bot, { x: Infinity, z: 0 })) return NIGHT;
-  if (damageOf(bestWeapon(bot)?.name) < FIT.damage) return "I need a sword or an axe first";
-  if ((bot.health ?? 20) < FIT.health) return `I am hurt (health ${Math.round(bot.health)}/20)`;
-  if ((bot.food ?? 20) < FIT.food) return "I am hungry";
+export function notReady(bot, { min_health = 16, min_food = 12 } = {}) {
+  if (stayTonight(bot, { x: Infinity, z: 0 })) return NIGHT;
+  if (damageOf(bestWeapon(bot)?.name) < ARMED) return "I need a sword or an axe first";
+  if ((bot.health ?? 20) < min_health) return `I am hurt (health ${Math.round(bot.health)}/20)`;
+  if ((bot.food ?? 20) < min_food) return "I am hungry";
   return null;
 }
 
 // Notes the nearest of each wanted block in sight. Returns the names seen for the first time.
-function noteFinds(bot, memory) {
+function noteFinds(bot, memory, names) {
   const finds = { ...memory.get()?.finds };
   const found = [];
-  for (const name of WANTED) {
+  for (const name of names) {
     const [at] = findKnown(bot, { matching: oreVariants(bot, name), maxDistance: FAR });
     if (!at || finds[name]) continue;
     finds[name] = { x: at.x, y: at.y, z: at.z };
@@ -106,11 +108,17 @@ function noteFinds(bot, memory) {
   return found;
 }
 
-export async function explore(bot, memory, shouldStop = () => false) {
-  const wanted = () => WANTED.filter((name) => !memory.get()?.finds?.[name]);
-  noteFinds(bot, memory);
-  if (!wanted().length) return `I already know where to find ${WANTED.join(", ")}: no need to explore.`;
-  const reason = notReady(bot);
+export async function explore(bot, memory, shouldStop = () => false, { look_for = WANTED, ...limits } = {}) {
+  const names = String(look_for)
+    .toLowerCase()
+    .split(/[\s,;]+/)
+    .filter(Boolean);
+  const unknown = names.filter((name) => !oreVariants(bot, name).length);
+  if (!names.length || unknown.length) throw new Error(`I don't know what to look for: ${unknown.join(", ") || "nothing given"}.`);
+  const wanted = () => names.filter((name) => !memory.get()?.finds?.[name]);
+  noteFinds(bot, memory, names);
+  if (!wanted().length) return `I already know where to find ${names.join(", ")}: no need to explore.`;
+  const reason = notReady(bot, limits);
   if (reason) return `I will explore later: ${reason}.`;
   const base = memory.get()?.origin ?? memory.get()?.explored?.base ?? bot.entity.position.floored();
   const goal = wanted()[0];
@@ -126,7 +134,7 @@ export async function explore(bot, memory, shouldStop = () => false) {
       continue;
     }
     note("reached");
-    const found = noteFinds(bot, memory);
+    const found = noteFinds(bot, memory, names);
     const news = found.length ? `I found ${found.join(", ")}` : `no ${goal} here`;
     return `Explored a new place at ${Math.round(place.x)} ${Math.round(place.z)} (${known.reached.length + 1} so far), looking for ${goal}: ${news}.`;
   }

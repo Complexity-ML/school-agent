@@ -115,7 +115,12 @@ export const TOOL_DEFINITIONS = [
     ["when", "moves"],
   ),
   fn("fights", "Read the last fights (who attacked, tactic played, health before and after, deaths), the strategies armed and the sensors a rule can use."),
-  fn("explore", "Walk to a place the bot has not been to yet, the nearest to its base first, and say what is there."),
+  fn(
+    "explore",
+    "Walk to a place the bot has not been to yet, the nearest to its base first, to find where the blocks of look_for are. It does not leave below min_health or min_food, nor without a weapon.",
+    { look_for: { type: "string" }, min_health: { type: "integer", minimum: 1, maximum: 20 }, min_food: { type: "integer", minimum: 0, maximum: 20 } },
+  ),
+  fn("reinforce_home", "Look after the finished house, a little at a time: repair the floor and the walls, and replace planks with stone."),
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
 
@@ -515,10 +520,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     // Upkeep of the finished house, a little at a time: what is missing is repaired and the planks give
-    // way to stone, walls first. Fetches the stone it needs. Returns null when there is nothing to do.
+    // way to stone, walls first. Fetches the stone it needs.
     async reinforce_home() {
       const { origin: o, built } = home?.get() ?? {};
-      if (!built) return null;
+      if (!built) return "My house is not finished yet: there is nothing to look after.";
       const origin = new Vec3(o.x, o.y, o.z);
       // The floor first: a hole in it is repaired, and an older house gets the one it never had.
       const floor = () => floorToLay(origin, homePlan({ ...built, material: "planks" }).floor);
@@ -534,7 +539,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const { blocks } = homePlan({ ...built, material: STRONG });
       const weak = () => blocks.filter((b) => bot.blockAt(origin.offset(b.x, b.y, b.z))?.name !== STRONG).length;
       const before = weak();
-      if (!before) return null;
+      if (!before) return "My house is in good shape: nothing to do.";
       if (countItem(STRONG) <= STONE_RESERVE) return gather({ block: "stone", count: 8 });
       await buildAt(origin, blocks, { partial: true, max: 8, reserve: STONE_RESERVE });
       const left = weak();
@@ -546,8 +551,8 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return hunt(bot, count, shouldStop);
     },
 
-    explore() {
-      return explore(bot, home, shouldStop);
+    explore(limits) {
+      return explore(bot, home, shouldStop, limits);
     },
 
     say({ message }) {
@@ -567,6 +572,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     "build_home",
     "build_plan",
     "decorate_home",
+    "reinforce_home",
     "take_shelter",
     "explore",
     "hunt",

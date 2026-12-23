@@ -119,7 +119,7 @@ test("a finished plank house turns to stone by itself, walls first, keeping some
   assert.equal(stack.count, 8, "stone is kept for the tools");
   stack.count = 60;
   for (let i = 0; i < 3; i++) await reinforce_home();
-  assert.equal(await reinforce_home(), null, "all stone: nothing left to do");
+  assert.match(await reinforce_home(), /nothing to do/, "all stone");
 });
 
 test("decoration stands along the walls, never in line with the door, and is counted", () => {

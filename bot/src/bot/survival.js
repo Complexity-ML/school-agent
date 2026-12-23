@@ -265,6 +265,7 @@ export function sensors(bot) {
     atHome: Boolean(home && bot.entity?.position && insideBox(bot.entity.position, home)),
     homeDistance: home && bot.entity?.position ? Math.round(Math.hypot(bot.entity.position.x - home.origin.x, bot.entity.position.z - home.origin.z)) : NOWHERE,
     farTonight: tooFarTonight(bot),
+    odds: bot.entity?.position ? Math.round((10 * threat(bot, FIGHT_RADIUS)) / Math.max(0.1, strengthOf(bot))) / 10 : 0,
     danger: outmatched(bot),
     move: bot.lastTrip?.status ?? "idle",
   };
@@ -792,17 +793,8 @@ export async function equipWeapon(bot) {
   if (weapon) await bot.equip(weapon, "hand");
 }
 
-// Reflexes that run on their own, outside the model: eating when hungry and, if the
-// rule card allows it, fighting monsters that come close. report() tells the hub.
-// Between two orders, by day, the bot looks after its house on its own (reinforce_home).
-const UPKEEP_RANGE = 160;
-const AT_HOME = 48;
-const COME_BACK_MS = 3 * 60 * 1000; // from further away, it comes home for it now and then
-const UPKEEP_PAUSE_MS = 5 * 60 * 1000; // after a pass that failed
-export function startUpkeep(bot, { agent, reinforce, play, report = () => {} }) {
-  let pausedUntil = 0;
-  let lastPass = 0;
-  // A strategy that applies while no order is running: now, not when the next card comes.
+// Watches the strategies between two orders: one that applies is played now, not when the next card comes.
+export function startWatch(bot, { agent, play, report = () => {} }) {
   const guard = setInterval(() => {
     if (bot.entity && agent.idle && strategyNow(bot))
       agent
@@ -810,29 +802,11 @@ export function startUpkeep(bot, { agent, reinforce, play, report = () => {} }) 
         .then(report)
         .catch((error) => report(error.message));
   }, 200);
-  const timer = setInterval(async () => {
-    const home = bot.home?.();
-    if (!home || !bot.entity || !agent.idle || Date.now() < pausedUntil) return;
-    const { x, y, z } = home.origin;
-    const away = Math.hypot(bot.entity.position.x - x, bot.entity.position.y - y, bot.entity.position.z - z);
-    if (strategyNow(bot) || away > UPKEEP_RANGE || (away > AT_HOME && Date.now() - lastPass < COME_BACK_MS)) return;
-    try {
-      const done = await agent.takeTurn(reinforce);
-      if (done) report(done);
-      lastPass = Date.now();
-      pausedUntil = lastPass + (done ? 4000 : 60000); // nothing to do: look again in a minute
-    } catch (error) {
-      pausedUntil = Date.now() + UPKEEP_PAUSE_MS;
-      report(error.message);
-    }
-  }, 500); // often: a plan that never stops leaves the bot free only for a moment
-  return () => {
-    clearInterval(guard);
-    clearInterval(timer);
-  };
+  return () => clearInterval(guard);
 }
 
 const TELL_AGAIN_MS = 10000;
+// The body's reflexes: strike what is in reach, eat when hungry. Everything else is decided in School Agent.
 export function startReflexes(bot, { getConfig, report = () => {} }) {
   let busy = false;
   let struck = 0;

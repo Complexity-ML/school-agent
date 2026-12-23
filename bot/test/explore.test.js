@@ -32,3 +32,22 @@ test("it does not leave without a weapon, hurt or hungry", () => {
   bot.food = 6;
   assert.match(notReady(bot), /hungry/);
 });
+
+test("the card sets when it leaves, and only a night strategy keeps it near its house", async () => {
+  const { Strategies } = await import("../src/bot/strategy.js");
+  const { SENSORS } = await import("../src/bot/survival.js");
+  const strategies = new Strategies(SENSORS);
+  const bot = {
+    health: 12,
+    food: 20,
+    strategies,
+    inventory: { items: () => [{ name: "stone_sword" }] },
+    time: { timeOfDay: 18000 },
+    entity: { position: { x: 0, y: 64, z: 0 } },
+    home: () => ({ origin: { x: 0, y: 64, z: 0 } }),
+  };
+  assert.match(notReady(bot), /hurt/);
+  assert.equal(notReady(bot, { min_health: 10 }), null, "by night too: no card forbids it");
+  strategies.arm({ when: "farTonight == true", moves: "home" });
+  assert.match(notReady(bot, { min_health: 10 }), /night/);
+});

@@ -176,6 +176,7 @@ test("sensors: night, nearest enemy and danger, read without acting", async () =
     sheltered: false,
     homeDistance: 999,
     farTonight: false,
+    odds: 0,
     night: false,
     time: 6000,
     enemy: "none",
@@ -346,7 +347,7 @@ test("digs with the right tool in hand, feet on the ground, whatever the walk le
 });
 
 test("a bot with no order running plays at once the strategy that applies", async () => {
-  const { startUpkeep } = await import("../src/bot/survival.js");
+  const { startWatch } = await import("../src/bot/survival.js");
   const bot = {
     entity: { position: new Vec3(0, 64, 0) },
     health: 12,
@@ -356,7 +357,7 @@ test("a bot with no order running plays at once the strategy that applies", asyn
   };
   let hidden = 0;
   const agent = { idle: true, takeTurn: async (action) => action() };
-  const stop = startUpkeep(bot, { agent, reinforce: async () => null, play: async () => ++hidden });
+  const stop = startWatch(bot, { agent, play: async () => ++hidden });
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(hidden, 0, "nothing around");
   bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(2, 64, 0) };

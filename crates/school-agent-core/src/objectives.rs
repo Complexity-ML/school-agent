@@ -120,6 +120,8 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_craft_item", json!({ "item": "stone_pickaxe" }))]),
         objective(HOME, "home", "Logement : maison 5×5", "Le bot construit sa maison 5×5 au même endroit, petit à petit avec ses planches ; montez le quota pour l'agrandir.", "input.home.width < 5",
             vec![("mc_build_home", json!({ "width": 5, "depth": 5, "height": 3, "material": "planks" }))]),
+        objective(HOME, "upkeep", "Entretien : maison en pierre", "Le bot répare sa maison finie et la renforce en pierre, un peu à chaque cycle.", "input.home.height >= 1",
+            vec![("mc_reinforce_home", json!({}))]),
         objective(TOOLS, "furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
             vec![("mc_craft_item", json!({ "item": "furnace" }))]),
         objective(DECOR, "home_table", "Établi dans la maison : 1", "Le bot pose un établi dans sa maison finie.", "input.home.crafting_table < 1",

@@ -130,6 +130,11 @@ export class Strategies {
     return holds(strategy.tests, sensors);
   }
 
+  // Does the plan or the agent use this sensor?
+  watches(sensor) {
+    return this.all.some((s) => s.tests.some((t) => t.name === sensor || t.other === sensor));
+  }
+
   // Does a come first in the plan?
   before(a, b) {
     return this.all.indexOf(a) < this.all.indexOf(b);

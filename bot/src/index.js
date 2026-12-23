@@ -9,7 +9,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { botState, closeStrayWindows, fixOreSpeeds, serverReady, startReflexes, startUpkeep, steadyTool } from "./bot/survival.js";
+import { botState, closeStrayWindows, fixOreSpeeds, serverReady, startReflexes, startWatch, steadyTool } from "./bot/survival.js";
 import { Strategies } from "./bot/strategy.js";
 import { SENSORS } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
@@ -137,7 +137,7 @@ function connect() {
       executors,
       log: (line) => console.log(`  ${line}`),
     });
-    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, play: executors.take_shelter, report: (text) => hub.reflex(text) }));
+    release.push(startWatch(bot, { agent, play: executors.take_shelter, report: (text) => hub.reflex(text) }));
     hub.attach(agent, executors, {
       ping: () => serverReady(bot),
       enterZone: (zone) => (strategies.zone = zone),
