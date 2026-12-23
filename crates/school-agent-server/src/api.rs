@@ -32,6 +32,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/projects/{id}/reviews",get(crate::quality::reviews))
         .route("/api/projects/{id}/reviews/{review}",axum::routing::post(crate::quality::human))
         .route("/api/projects/{id}/canvas", get(canvas))
+        .route("/api/projects/{id}/chat", axum::routing::post(chat))
         .route("/ws/{id}", get(ws))
 }
 
@@ -150,6 +151,33 @@ async fn canvas(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Js
     require_project(&s, id).await?;
     let room = s.rooms.get(id).await?;
     Ok(Json(room.with_doc(snapshot::canvas)))
+}
+
+#[derive(Deserialize)]
+struct ChatBody {
+    text: String,
+    mode: String,
+}
+
+/// Chat avec l'agent du bot depuis la vue caméra. « act » : il agit et ses outils deviennent des
+/// cartes ; « program » : il choisit seulement ses outils, posés en cartes à exécuter ensuite.
+async fn chat(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<ChatBody>) -> ApiResult<Json<serde_json::Value>> {
+    let p = require_project(&s, id).await?;
+    let text = b.text.trim();
+    if text.is_empty() || text.chars().count() > 500 || !matches!(b.mode.as_str(), "act" | "program") {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Message vide ou trop long, ou mode inconnu".into()));
+    }
+    let data = engine::bot::chat(text, &b.mode).await.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let cards: Vec<_> = data["steps"].as_array().into_iter().flatten()
+        .filter_map(|step| engine::bot::card_for_step(step["name"].as_str()?, &step["args"]))
+        .collect();
+    let added = cards.len();
+    if added > 0 {
+        let palette = crate::environments::palette::for_project(&s.db, id).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let room = s.rooms.get(id).await?;
+        room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    }
+    Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added })))
 }
 
 async fn ws(headers: axum::http::HeaderMap, State(s): State<AppState>, Path(id): Path<Uuid>, upgrade: WebSocketUpgrade) -> ApiResult<Response> {

@@ -1,7 +1,7 @@
 //! Moteur d'exécution : Temporal (SDK Rust). Le worker tourne dans le même processus que
 //! l'API, ce qui permet aux activités d'écrire les traces directement dans le canevas.
 
-mod bot;
+pub mod bot;
 mod dynamic;
 pub mod activities;
 pub mod cards;

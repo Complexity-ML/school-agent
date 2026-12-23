@@ -303,3 +303,71 @@ pub fn apply(
         json!({"applied":!edit.dry_run,"revision":revision(doc),"changes":touched.len(),"cards":rows[0].len(),"zones":rows[1].len(),"wires":rows[2].len()}),
     )
 }
+
+/// Ajoute des cartes au bout de la chaîne du canevas, reliées dans l'ordre : après la carte
+/// sans fil sortant la plus à droite, ou après un Départ manuel posé si le canevas est vide.
+/// Passe par `apply` : mêmes vérifications que toute modification du canevas.
+pub fn append_chain(doc: &Doc, beta: bool, palette: &Value, cards: Vec<(String, serde_json::Map<String, Value>)>) -> Result<Value, String> {
+    let rows = read(doc);
+    let [existing, _, wires] = &rows;
+    let has_out: HashSet<&str> = wires.values().filter_map(|w| w["source"].as_str()).collect();
+    let tail = existing
+        .values()
+        .filter(|c| !has_out.contains(c["id"].as_str().unwrap_or("")))
+        .max_by(|a, b| a["x"].as_f64().unwrap_or(0.0).total_cmp(&b["x"].as_f64().unwrap_or(0.0)));
+    let id = || format!("c{}", uuid::Uuid::new_v4().simple());
+    let mut changes = Vec::new();
+    let (mut prev, mut x, y) = match tail {
+        Some(t) => (t["id"].as_str().unwrap_or_default().to_string(), t["x"].as_f64().unwrap_or(0.0), t["y"].as_f64().unwrap_or(0.0)),
+        None => {
+            let start = id();
+            changes.push(Change { collection: Collection::Cards, action: Action::Add, id: start.clone(),
+                fields: BTreeMap::from([("kind".into(), json!("manual")), ("label".into(), json!("Départ manuel")), ("x".into(), json!(0.0)), ("y".into(), json!(0.0))]) });
+            (start, 0.0, 0.0)
+        }
+    };
+    for (kind, config) in cards {
+        let label = school_agent_core::catalog::find(&kind).map(|k| k.label).ok_or("Type de carte inconnu")?;
+        let card = id();
+        x += 260.0;
+        changes.push(Change { collection: Collection::Cards, action: Action::Add, id: card.clone(),
+            fields: BTreeMap::from([("kind".into(), json!(kind)), ("label".into(), json!(label)), ("x".into(), json!(x)), ("y".into(), json!(y)), ("config".into(), Value::Object(config))]) });
+        changes.push(Change { collection: Collection::Wires, action: Action::Add, id: format!("w{}", uuid::Uuid::new_v4().simple()),
+            fields: BTreeMap::from([("source".into(), json!(prev)), ("sourcePort".into(), json!("out")), ("target".into(), json!(card)), ("targetPort".into(), json!("in"))]) });
+        prev = card;
+    }
+    apply(doc, Edit { project_id: String::new(), revision: revision(doc), dry_run: false, changes }, beta, false, palette)
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+
+    fn palette() -> Value {
+        json!({ "sources": [], "builtins": crate::environments::palette::builtins(false) })
+    }
+
+    #[test]
+    fn appends_a_wired_chain_after_a_start_card() {
+        let doc = Doc::new();
+        let dig = serde_json::Map::from_iter([("block".to_string(), json!("spruce_log")), ("count".to_string(), json!(3))]);
+        append_chain(&doc, false, &palette(), vec![("mc_dig_block".into(), dig), ("mc_inventory".into(), Default::default())]).unwrap();
+        let [cards, _, wires] = read(&doc);
+        assert_eq!(cards.len(), 3, "départ manuel + 2 cartes");
+        assert_eq!(wires.len(), 2);
+        let dig = cards.values().find(|c| c["kind"] == "mc_dig_block").unwrap();
+        assert_eq!(dig["config"]["block"], "spruce_log");
+        // La chaîne continue au bout lors d'un second ajout.
+        append_chain(&doc, false, &palette(), vec![("mc_eat".into(), Default::default())]).unwrap();
+        let [cards, _, wires] = read(&doc);
+        assert_eq!((cards.len(), wires.len()), (4, 3));
+        let eat = cards.values().find(|c| c["kind"] == "mc_eat").unwrap();
+        assert!(wires.values().any(|w| w["target"] == eat["id"] && w["source"] == cards.values().find(|c| c["kind"] == "mc_inventory").unwrap()["id"]));
+    }
+
+    #[test]
+    fn refuses_unknown_cards() {
+        let doc = Doc::new();
+        assert!(append_chain(&doc, false, &palette(), vec![("mc_teleport".into(), Default::default())]).is_err());
+    }
+}

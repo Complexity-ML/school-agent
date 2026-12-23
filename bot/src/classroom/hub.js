@@ -7,6 +7,13 @@ import { TOOL_DEFINITIONS } from "../bot/tools.js";
 
 const REFUSED = /^(The teacher did not approve|My rules forbid|The tool .* is not one of my cards)/;
 const FAILED = /^(Failed:|Unknown tool|The arguments were not valid)/;
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text || "{}");
+  } catch {
+    return {};
+  }
+};
 const orderOk = (answer) => !/^(Sorry|I'm not connected|I'm already|Stopped)/.test(answer);
 
 export class Hub {
@@ -145,7 +152,9 @@ export class Hub {
     return done;
   }
 
-  async runOrder(id, requester, text, { mode = "ask", source = "panel" } = {}) {
+  // steps: an optional array that receives each tool the agent used ({ name, args, result }).
+  // plan: the agent chooses its tools without running them.
+  async runOrder(id, requester, text, { mode = "ask", source = "panel", steps, plan = false } = {}) {
     const autonomous = mode === "auto";
     this.emit({ type: "you", id, who: requester, text: autonomous ? `Goal: ${text}` : text });
     const reply = (message, type = "bot") => {
@@ -193,6 +202,7 @@ export class Hub {
         return this.setCard(event.name, "running", event.args);
       }
       this.finishCard(event.name, event.result);
+      steps?.push({ name: event.name, args: parseJson(event.args), result: event.result });
       this.emit({ type: "step", text: `Step ${event.step} · ${event.name} ${event.args === "{}" ? "" : event.args}\n→ ${event.result}` });
     };
     try {
@@ -202,6 +212,7 @@ export class Hub {
         autonomous,
         signal: run.controller.signal,
         inbox: () => run.inbox.splice(0),
+        plan,
       });
       return reply(answer, autonomous ? "done" : "bot");
     } catch (error) {
@@ -219,9 +230,10 @@ export class Hub {
   // order to finish and says whether it worked.
   async order(requester, text, options = {}) {
     const offline = await this.checkPing();
-    if (offline) return offline;
-    const result = await this.submit(requester, text, options);
-    return { ok: orderOk(result), result };
+    if (offline) return { ...offline, steps: [] };
+    const steps = [];
+    const result = await this.submit(requester, text, { ...options, steps });
+    return { ok: orderOk(result), result, steps };
   }
 
   // Runs one tool directly, like a "!tool {json}" command, and waits for it.

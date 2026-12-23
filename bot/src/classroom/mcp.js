@@ -76,6 +76,16 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
   );
 
   server.registerTool(
+    "chat",
+    {
+      title: "Chat with the agent",
+      description: "Talk to the agent. mode act: it acts in the game now. mode program: it only chooses the tools (nothing happens in the game). Both return its answer and the tools it used or planned, in order ({ name, args }).",
+      inputSchema: { text: z.string().min(1).max(500), mode: z.enum(["act", "program"]) },
+    },
+    async ({ text: message, mode }) => outcome(await hub.order(MCP_USER, message, { source: "mcp", plan: mode === "program" })),
+  );
+
+  server.registerTool(
     "use_tool",
     {
       title: "Use one tool",

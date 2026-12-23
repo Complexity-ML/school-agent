@@ -41,8 +41,36 @@ fn mcp_url() -> String {
     format!("{}/mcp", base.trim_end_matches('/'))
 }
 
-/// Appelle un outil du serveur MCP du bot et attend sa réponse { ok, result }.
+/// Appelle un outil du serveur MCP du bot et attend sa réponse { ok, result } en carte.
 async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::Result<CardOutcome> {
+    let data = match call_raw(tool, args, limit).await? {
+        Some(data) => data,
+        None => return Ok(CardOutcome::error("Le bot ne répond pas au ping")),
+    };
+    let text = data.get("result").and_then(Value::as_str).unwrap_or("").to_string();
+    if data.get("ok") == Some(&Value::Bool(true)) {
+        Ok(CardOutcome::ok(text.clone(), "out", json!({ "ok": true, "text": text })))
+    } else {
+        Ok(CardOutcome::error(if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text }))
+    }
+}
+
+/// Chat avec l'agent du bot : « act » (il agit) ou « program » (il choisit ses outils sans agir).
+/// Renvoie { ok, result, steps: [{ name, args }] }.
+pub async fn chat(text: &str, mode: &str) -> anyhow::Result<Value> {
+    let args = Map::from_iter([("text".to_string(), json!(text)), ("mode".to_string(), json!(mode))]);
+    call_raw("chat", args, Duration::from_secs(10 * 60)).await?.context("le bot ne répond pas au ping")
+}
+
+/// Carte qui correspond à un outil utilisé par l'agent : (type de carte, réglages).
+pub fn card_for_step(name: &str, args: &Value) -> Option<(String, Map<String, Value>)> {
+    let (_, keys) = ARGS.iter().find(|(n, _)| *n == name)?;
+    let config = keys.iter().filter_map(|k| args.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect();
+    Some((format!("mc_{name}"), config))
+}
+
+/// Appel MCP brut : None si le bot ne répond pas au ping, sinon le contenu structuré de la réponse.
+async fn call_raw(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::Result<Option<Value>> {
     let client = reqwest::Client::builder().user_agent("School Agent").timeout(limit).build()?;
     let mut config = StreamableHttpClientTransportConfig::with_uri(mcp_url());
     if let Ok(key) = std::env::var("SCHOOL_AGENT_BOT_KEY") {
@@ -58,19 +86,17 @@ async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::
         Ok(Ok(_)) => {}
         _ => {
             let _ = peer.cancel().await;
-            return Ok(CardOutcome::error("Le bot ne répond pas au ping"));
+            return Ok(None);
         }
     }
     let result = peer.call_tool(CallToolRequestParams::new(tool.to_string()).with_arguments(args)).await;
     let _ = peer.cancel().await;
     let result = result.context("appel au bot interrompu")?;
-    let data = result.structured_content.unwrap_or(Value::Null);
-    let text = data.get("result").and_then(Value::as_str).unwrap_or("").to_string();
-    if result.is_error != Some(true) && data.get("ok") == Some(&Value::Bool(true)) {
-        Ok(CardOutcome::ok(text.clone(), "out", json!({ "ok": true, "text": text })))
-    } else {
-        Ok(CardOutcome::error(if text.is_empty() { "Le bot n'a pas pu le faire".into() } else { text }))
+    let mut data = result.structured_content.unwrap_or(Value::Null);
+    if result.is_error == Some(true) {
+        data["ok"] = json!(false);
     }
+    Ok(Some(data))
 }
 
 pub async fn run(_project: Uuid, card: &CardInstance) -> anyhow::Result<CardOutcome> {

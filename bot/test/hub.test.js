@@ -74,6 +74,28 @@ test("the MCP server is closed: School Agent tools only, and none can approve", 
   const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
   const server = buildMcpServer(hub);
   const names = Object.keys(server._registeredTools).sort();
-  assert.deepEqual(names, ["get_activity", "get_agent", "get_status", "look_around", "run_goal", "send_order", "start_goal", "stop", "update_agent", "use_tool"]);
+  assert.deepEqual(names, ["chat", "get_activity", "get_agent", "get_status", "look_around", "run_goal", "send_order", "start_goal", "stop", "update_agent", "use_tool"]);
   assert.ok(!names.some((n) => /approv/.test(n)));
+});
+
+test("order() returns the tools the agent used, in order", async () => {
+  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const agent = controllableAgent();
+  hub.attach(agent, {}, { ping: async () => true });
+  const pending = hub.order("Alice", "get wood", { plan: true });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(agent.seen.options.plan, true);
+  agent.finish("Done.");
+  const { ok, result, steps } = await pending;
+  assert.equal(ok, true);
+  assert.equal(result, "Done.");
+  assert.deepEqual(steps, [{ name: "look_around", args: {}, result: "Trees nearby." }]);
+});
+
+test("order() fails at once when Minecraft does not answer the ping", async () => {
+  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  hub.attach(controllableAgent(), {}, { ping: async () => false });
+  const { ok, result } = await hub.order("Alice", "hello");
+  assert.equal(ok, false);
+  assert.match(result, /ping/);
 });

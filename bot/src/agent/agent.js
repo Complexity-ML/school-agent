@@ -12,6 +12,12 @@ Work towards it step by step without waiting for the user. Before each action, s
 what you are about to do and why. After acting, check the result (look_around, inventory) before moving on.
 If a step fails, try another way. When the goal is reached, or cannot be reached, call finish with a short summary.`;
 
+// Plan mode: the agent writes the program as tool calls; nothing happens in the game.
+export const PLAN_PROMPT = `You are in plan mode: your tool calls are not run now. They become cards that the
+student reads and runs later. Call the tools in the order they should run, with exact arguments, then
+answer in one short sentence describing the program.`;
+export const PLANNED = "Planned: this becomes a card, it has not run yet.";
+
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
   // agent the student built with cards (tools, instructions, rules, model).
@@ -28,14 +34,16 @@ export class Agent {
 
   // options: ask(question) for approvals, onStep(event) to show progress,
   // autonomous (goal mode), maxSteps, signal (AbortSignal to stop),
-  // inbox() returning messages sent while the agent works ([{ from, text }]).
-  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [] } = {}) {
+  // inbox() returning messages sent while the agent works ([{ from, text }]),
+  // plan: choose the tools without running them (the student runs the cards later).
+  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [], plan = false } = {}) {
     const config = this.getConfig();
     const client = this.getClient ? this.getClient(config?.provider) : this.client;
     if (!client) throw new Error(`The model provider "${config?.provider}" is not configured on the server.`);
     const model = config?.model ?? this.model;
     const limit = maxSteps ?? (autonomous ? (config?.maxSteps ?? 30) : this.maxSteps);
     let system = autonomous ? `${SYSTEM_PROMPT}\n\n${AUTONOMOUS_PROMPT}` : SYSTEM_PROMPT;
+    if (plan) system += `\n\n${PLAN_PROMPT}`;
     if (config) {
       system += `\n\nYour name is ${config.name}.`;
       if (config.instructions) system += `\nYour student programmed you with these instructions:\n${config.instructions}`;
@@ -70,7 +78,7 @@ export class Agent {
           return parseArgs(call)?.summary || "Goal finished.";
         }
         onStep({ kind: "start", step, name: call.function.name, args: call.function.arguments });
-        const result = await this.run(call, requester, ask);
+        const result = await this.run(call, requester, ask, { plan });
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
         onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
@@ -79,7 +87,7 @@ export class Agent {
     return autonomous ? `I stopped after ${limit} steps without finishing the goal.` : "I stopped after too many steps. Can you split the request?";
   }
 
-  async run(call, requester, ask) {
+  async run(call, requester, ask, { plan = false } = {}) {
     const name = call.function.name;
     const execute = this.executors[name];
     if (!execute) return `Unknown tool ${name}.`;
@@ -90,6 +98,7 @@ export class Agent {
     if (config && typeof args.block === "string" && config.forbiddenBlocks.includes(args.block.toLowerCase())) {
       return `My rules forbid touching ${args.block}.`;
     }
+    if (plan) return PLANNED;
     if (this.gate?.needsApproval(name, requester, config?.approval)) {
       const what = `${requester} wants me to ${name.replace("_", " ")} ${JSON.stringify(args)}`;
       ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`, name);

@@ -145,3 +145,26 @@ test("messages sent during a mission reach the model at the next step", async ()
   assert.ok(client.calls[1].some((m) => m.role === "user" && m.content.includes("take birch instead")));
   assert.deepEqual(steps, ["tool", "heard"]);
 });
+
+test("plan mode chooses tools without running them", async () => {
+  const client = scriptedClient([
+    toolCall("1", "dig_block", { block: "spruce_log", count: 3 }),
+    toolCall("2", "craft_item", { item: "spruce_planks", count: 4 }),
+    { role: "assistant", content: "Program: mine 3 logs, then craft planks." },
+  ]);
+  const ran = [];
+  const steps = [];
+  const agent = new Agent({
+    client,
+    model: "m",
+    executors: { dig_block: () => ran.push("dig"), craft_item: () => ran.push("craft") },
+  });
+  const answer = await agent.handle("Alice", "get planks", {
+    plan: true,
+    onStep: (e) => e.kind === "tool" && steps.push([e.name, e.result]),
+  });
+  assert.equal(answer, "Program: mine 3 logs, then craft planks.");
+  assert.deepEqual(ran, []);
+  assert.deepEqual(steps.map((s) => s[0]), ["dig_block", "craft_item"]);
+  assert.match(client.calls[0][0].content, /plan mode/);
+});

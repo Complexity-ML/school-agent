@@ -728,7 +728,7 @@ function Canvas({
                 ))}
             </ViewportPortal>
           </ReactFlow>
-          <BotCamera />
+          <BotCamera projectId={project.id} readonly={readonly} />
           {cards.length === 0 && zones.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center text-sm text-muted-foreground">
               {readonly ? "Ce projet est vide." : "Ajoutez une zone ou une carte depuis la palette de gauche."}
