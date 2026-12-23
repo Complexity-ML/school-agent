@@ -129,7 +129,10 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
       inputSchema: { limit: z.number().int().min(1).max(100).optional() },
       annotations: { readOnlyHint: true },
     },
-    async ({ limit }) => text(hub.activity(limit ?? 30)),
+    async ({ limit }) => {
+      const events = hub.activity(limit ?? 30);
+      return { ...text(events), structuredContent: { events } };
+    },
   );
 
   return server;

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EyeOffIcon, Maximize2Icon, Minimize2Icon, SendIcon, VideoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "./api";
+import { api, type BotEvent } from "./api";
 
 // Caméras du bot (prismarine-viewer, servies par bot/) : derrière le bot ou à la première personne.
 const VIEWS = {
@@ -12,7 +12,18 @@ const VIEWS = {
 type View = keyof typeof VIEWS;
 type Size = "hidden" | "mini" | "max";
 type Mode = "act" | "program";
-type Line = { who: "me" | "agent" | "error"; text: string };
+type Line = { time: string; who: "me" | "agent" | "error" | "step"; label?: string; text: string };
+
+// Ce que fait le bot (ordres reçus, réponses, étapes) relu toutes les 2 s : une lecture, sans modèle.
+const POLL_MS = 2000;
+const SENDERS: Record<string, string> = { "MCP client": "School Agent" };
+const toLine = (e: BotEvent): Line => ({
+  time: e.time,
+  who: e.type === "you" ? "me" : e.type === "error" || /^Failed:/.test(e.text) ? "error" : e.type === "bot" ? "agent" : "step",
+  label: e.type === "you" ? (SENDERS[e.who ?? ""] ?? e.who) : undefined,
+  text: e.text,
+});
+const now = () => new Date().toISOString();
 
 const MODES: Record<Mode, { label: string; help: string }> = {
   act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes." },
@@ -29,10 +40,33 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
   const [size, setSize] = useState<Size>(() => saved("school-agent.camera", ["hidden", "mini", "max"] as const, "mini"));
   const [view, setView] = useState<View>(() => saved("school-agent.camera.view", ["behind", "first"] as const, "behind"));
   const [mode, setMode] = useState<Mode>("program");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [events, setEvents] = useState<BotEvent[]>([]);
+  const [notes, setNotes] = useState<Line[]>([]); // ce que seule la page sait : cartes ajoutées, bot injoignable
+  const [offline, setOffline] = useState<string>();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const refresh = useCallback(
+    () =>
+      api.botActivity(projectId).then(
+        (r) => {
+          setEvents(r.events);
+          setOffline(undefined);
+        },
+        (e) => setOffline(e instanceof Error ? e.message : String(e)),
+      ),
+    [projectId],
+  );
+  useEffect(() => {
+    if (size !== "max") return;
+    void refresh();
+    const t = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(t);
+  }, [size, refresh]);
+  const lines = useMemo(
+    () => [...events.filter((e) => e.text).map(toLine), ...notes].sort((a, b) => a.time.localeCompare(b.time)),
+    [events, notes],
+  );
   useEffect(() => {
     // scrollIntoView peut renvoyer une promesse : rien ne doit sortir de l'effet.
     void end.current?.scrollIntoView({ block: "end" });
@@ -51,15 +85,15 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
     if (!message || busy) return;
     setText("");
     setBusy(true);
-    setLines((l) => [...l, { who: "me", text: message }]);
+    setTimeout(() => void refresh(), 300); // l'ordre apparaît dès que le bot l'a reçu
     try {
       const r = await api.chat(projectId, message, mode);
-      const cards = r.added ? ` · ${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""}` : "";
-      setLines((l) => [...l, { who: r.ok ? "agent" : "error", text: (r.reply || "…") + cards }]);
+      if (r.added) setNotes((n) => [...n, { time: now(), who: "step", text: `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""} au canevas` }]);
     } catch (e) {
-      setLines((l) => [...l, { who: "error", text: e instanceof Error ? e.message : String(e) }]);
+      setNotes((n) => [...n, { time: now(), who: "error", text: e instanceof Error ? e.message : String(e) }]);
     } finally {
       setBusy(false);
+      void refresh();
     }
   }
 
@@ -119,11 +153,17 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
           <p className="border-b px-3 py-2 text-xs text-muted-foreground">{MODES[mode].help}</p>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
             {lines.length === 0 && <p className="text-muted-foreground">Écrivez à l'agent, par exemple « coupe 3 bûches d'épicéa ».</p>}
-            {lines.map((l, i) => (
-              <div key={i} className={l.who === "me" ? "ml-8 rounded-lg bg-primary px-3 py-2 text-primary-foreground" : l.who === "error" ? "mr-8 rounded-lg border border-destructive/50 px-3 py-2 text-destructive" : "mr-8 rounded-lg bg-muted px-3 py-2"}>
-                {l.text}
-              </div>
-            ))}
+            {offline && <p className="text-xs text-destructive">Bot injoignable : {offline}</p>}
+            {lines.map((l, i) =>
+              l.who === "step" ? (
+                <p key={i} className="px-1 text-xs text-muted-foreground">{l.text}</p>
+              ) : (
+                <div key={i} className={l.who === "me" ? "ml-8 rounded-lg bg-primary px-3 py-2 text-primary-foreground" : l.who === "error" ? "mr-8 rounded-lg border border-destructive/50 px-3 py-2 text-destructive" : "mr-8 rounded-lg bg-muted px-3 py-2"}>
+                  {l.label && <span className="block text-[10px] opacity-70">{l.label}</span>}
+                  {l.text}
+                </div>
+              ),
+            )}
             {busy && <div className="mr-8 rounded-lg bg-muted px-3 py-2 text-muted-foreground">L'agent travaille…</div>}
             <div ref={end} />
           </div>

@@ -33,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/projects/{id}/reviews/{review}",axum::routing::post(crate::quality::human))
         .route("/api/projects/{id}/canvas", get(canvas))
         .route("/api/projects/{id}/chat", axum::routing::post(chat))
+        .route("/api/projects/{id}/bot/activity", get(bot_activity))
         .route("/ws/{id}", get(ws))
 }
 
@@ -178,6 +179,13 @@ async fn chat(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<Cha
         room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     }
     Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added })))
+}
+
+/// Ce que fait le bot, pour le chat de la vue caméra.
+async fn bot_activity(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    require_project(&s, id).await?;
+    let events = engine::bot::activity(40).await.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(json!({ "events": events })))
 }
 
 async fn ws(headers: axum::http::HeaderMap, State(s): State<AppState>, Path(id): Path<Uuid>, upgrade: WebSocketUpgrade) -> ApiResult<Response> {

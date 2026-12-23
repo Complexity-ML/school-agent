@@ -70,8 +70,11 @@ export type SourceCard={label:string;kind:string;type:string;mode:string;access?
 export type Palette={builtins:string[];inbound:boolean;sources:{id:string;name:string;kind:string;error:string|null;cards:SourceCard[]}[]};
 export type Review={id:string;batch:number;cardId:string;runId:string;pending:boolean;decision:string|null;reason:string|null;recommendation?:{reason:string};evidence:{tier:string;size:number;remaining:number;mode:string;checks:{processed:number;errors:number}[]}};
 export type ChatReply = { ok: boolean; reply: string; added: number };
+/** Un événement du bot : ordre reçu, réponse, étape de l'agent, erreur… */
+export type BotEvent = { time: string; order?: number; type: string; who?: string; text: string };
 export const api = {
   chat: (id: string, text: string, mode: "act" | "program") => send<ChatReply>(`/api/projects/${id}/chat`, "POST", { text, mode }),
+  botActivity: (id: string) => send<{ events: BotEvent[] }>(`/api/projects/${id}/bot/activity`, "GET"),
   palette:(id:string)=>send<Palette>("/api/projects/"+id+"/palette","GET"),
   hook:(id:string,card:string)=>send<{url:string|null}>(`/api/projects/${id}/hooks/${encodeURIComponent(card)}`,"GET"),
   newHook:(id:string,card:string)=>send<{url:string}>(`/api/projects/${id}/hooks/${encodeURIComponent(card)}`,"POST"),

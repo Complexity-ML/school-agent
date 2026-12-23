@@ -62,6 +62,13 @@ pub async fn chat(text: &str, mode: &str) -> anyhow::Result<Value> {
     call_raw("chat", args, Duration::from_secs(10 * 60)).await?.context("le bot ne répond pas au ping")
 }
 
+/// Derniers événements du bot (ordres, résultats, étapes de l'agent) : une lecture, sans modèle.
+pub async fn activity(limit: u32) -> anyhow::Result<Value> {
+    let args = Map::from_iter([("limit".to_string(), json!(limit.clamp(1, 100)))]);
+    let data = call_raw("get_activity", args, Duration::from_secs(10)).await?.context("le bot ne répond pas au ping")?;
+    Ok(data.get("events").cloned().unwrap_or_else(|| json!([])))
+}
+
 /// Carte qui correspond à un outil utilisé par l'agent : (type de carte, réglages).
 pub fn card_for_step(name: &str, args: &Value) -> Option<(String, Map<String, Value>)> {
     let (_, keys) = ARGS.iter().find(|(n, _)| *n == name)?;

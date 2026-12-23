@@ -12,6 +12,7 @@ import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
 import { serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
+import { makeChatter } from "./bot/chat.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
 const env = process.env;
@@ -34,11 +35,13 @@ const bot = mineflayer.createBot({
 });
 bot.loadPlugin(pathfinder);
 
+const say = makeChatter((line) => bot.entity && bot.chat(line));
+
 const hub = new Hub({
   store,
   gate,
   env,
-  chat: (message) => bot.entity && bot.chat(message.slice(0, 250)),
+  chat: say,
   log: (error) => console.error(error),
 });
 const stopMoving = () => {

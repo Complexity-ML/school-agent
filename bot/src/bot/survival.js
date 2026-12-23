@@ -45,7 +45,10 @@ export async function equipFor(bot, block) {
 
 // Walks over the items dropped near a position so the bot picks them up.
 export async function collectDrops(bot, position, radius = 5) {
-  const drops = Object.values(bot.entities).filter((e) => e.name === "item" && e.position.distanceTo(position) <= radius);
+  const near = (e) => e?.name === "item" && e.position.distanceTo(position) <= radius;
+  // pong: the server spawns the dropped item a tick after the block breaks
+  await waitFor(bot, "itemDrop", (e) => (e ? near(e) : Object.values(bot.entities).some(near)), 1500);
+  const drops = Object.values(bot.entities).filter(near);
   for (const drop of drops.slice(0, 8)) {
     if (!bot.entities[drop.id]) continue; // already picked up
     const picked = waitFor(bot, "playerCollect", (collector, collected) => collector?.id === bot.entity.id && collected?.id === drop.id, 4000);
@@ -56,6 +59,22 @@ export async function collectDrops(bot, position, radius = 5) {
     }
     await picked; // pong: the server says the bot picked it up (or it timed out)
   }
+}
+
+// Item name -> count, a snapshot of the inventory.
+export function inventoryCounts(bot) {
+  const counts = new Map();
+  for (const i of bot.inventory.items()) counts.set(i.name, (counts.get(i.name) ?? 0) + i.count);
+  return counts;
+}
+
+// What the inventory gained since a snapshot, as "3 cobblestone, 2 dirt".
+export function gainedSince(bot, before) {
+  return [...inventoryCounts(bot)]
+    .map(([name, n]) => [name, n - (before.get(name) ?? 0)])
+    .filter(([, n]) => n > 0)
+    .map(([name, n]) => `${n} ${name}`)
+    .join(", ");
 }
 
 // Crafts an item, using or placing a crafting table when the recipe needs one.
@@ -171,6 +190,8 @@ async function settle(bot) {
 }
 
 // Of all the recipes for an item (oak or spruce planks...), the one closest to what the bot has.
+const USUAL_INGREDIENTS = new Set(["cobblestone", "oak_planks", "oak_log"]);
+
 function missingIngredients(bot, item, hasTable) {
   const recipes = bot.recipesAll(item.id, null, true);
   if (!recipes.length) return `There is no crafting recipe for ${item.name}.`;
@@ -181,7 +202,12 @@ function missingIngredients(bot, item, hasTable) {
       .map(([id, n]) => [bot.registry.items[id]?.name ?? id, n - countOf(bot, Number(id))])
       .filter(([, lack]) => lack > 0);
   };
-  const best = recipes.map(lacks).sort((a, b) => a.reduce((s, [, n]) => s + n, 0) - b.reduce((s, [, n]) => s + n, 0))[0];
+  // on a tie, name the usual variant (cobblestone rather than cobbled_deepslate)
+  const unusual = (recipe) => recipe.delta.filter((d) => d.count < 0 && !USUAL_INGREDIENTS.has(bot.registry.items[d.id]?.name)).length;
+  const total = (lack) => lack.reduce((s, [, n]) => s + n, 0);
+  const best = recipes
+    .map((recipe) => ({ lack: lacks(recipe), unusual: unusual(recipe) }))
+    .sort((a, b) => total(a.lack) - total(b.lack) || a.unusual - b.unusual)[0].lack;
   const any = recipes[0];
   const missing = best.map(([name, n]) => `${n} ${name}`);
   if (missing.length) return `I can't craft ${item.name} yet: I'm missing ${missing.join(", ")}.`;

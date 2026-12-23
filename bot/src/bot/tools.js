@@ -2,7 +2,8 @@
 // that Nebius Token Factory accepts, and their Mineflayer implementations.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { PLAN_FORMAT, buildOrder, parsePlan } from "./plans.js";
-import { collectDrops, craft, eat, equipFor, hostilesNear, placeWithRoom, waitFor } from "./survival.js";
+import { chatLine } from "./chat.js";
+import { collectDrops, craft, eat, equipFor, gainedSince, hostilesNear, inventoryCounts, placeWithRoom, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -127,6 +128,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     async dig_block({ block, count = 1 }) {
       const id = blockId(block);
+      const before = inventoryCounts(bot);
       let done = 0;
       for (let i = 0; i < Math.min(count, 16); i++) {
         if (shouldStop()) break;
@@ -141,7 +143,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         done++;
         await collectDrops(bot, target.position);
       }
-      return done ? `Broke ${done} ${block} and picked up what dropped.` : `No ${block} within ${RADIUS} blocks.`;
+      if (!done) return `No ${block} within ${RADIUS} blocks.`;
+      const gained = gainedSince(bot, before);
+      return gained ? `Broke ${done} ${block} and picked up ${gained}.` : `Broke ${done} ${block} but picked nothing up.`;
     },
 
     async place_block({ block }) {
@@ -198,7 +202,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     say({ message }) {
-      bot.chat(message);
+      bot.chat(chatLine(message));
       return "Said it.";
     },
   };

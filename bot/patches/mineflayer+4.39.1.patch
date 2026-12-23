@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer/lib/plugins/craft.js b/node_modules/mineflayer/lib/plugins/craft.js
-index fb2766a..9a292d1 100644
+index fb2766a..6b468bd 100644
 --- a/node_modules/mineflayer/lib/plugins/craft.js
 +++ b/node_modules/mineflayer/lib/plugins/craft.js
 @@ -52,6 +52,13 @@ function inject (bot) {
@@ -40,11 +40,18 @@ index fb2766a..9a292d1 100644
          if (++ingredientIndex < recipe.ingredients.length) {
            await nextIngredientsClick()
          } else {
-@@ -129,6 +136,7 @@ function inject (bot) {
+@@ -128,7 +135,13 @@ function inject (bot) {
+       async function putMaterialsAway () {
          const start = window.inventoryStart
          const end = window.inventoryEnd
-         await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
-+        await bot._syncWindow(window)
+-        await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
++        // the server, not the model, says when the cursor is empty
++        for (let tries = 0; tries < 3; tries++) {
++          await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
++          await bot._syncWindow(window)
++          if (!window.selectedItem) break
++        }
++        if (window.selectedItem) throw new Error('crafting: could not put the leftover ' + window.selectedItem.name + ' away')
          await grabResult()
        }
  
