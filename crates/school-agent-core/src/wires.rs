@@ -55,12 +55,10 @@ pub enum WireCheck {
 
 /// Carte pont proposée quand on relie deux types incompatibles : elle a une entrée du
 /// type de départ et une sortie du type d'arrivée.
-pub fn bridge_for(from: PortType, to: PortType) -> Option<&'static str> {
-    use PortType::*;
-    match (from, to) {
-        (Event, Message) => Some("map_fields"),
-        _ => None,
-    }
+/// School Agent n'en a pas : ses cartes logiques (condition, validation, sélection de champs)
+/// prennent et rendent des événements, comme les cartes Minecraft.
+pub fn bridge_for(_from: PortType, _to: PortType) -> Option<&'static str> {
+    None
 }
 
 /// Vérifie qu'on peut relier une sortie de type `from` à une entrée de type `to`.
