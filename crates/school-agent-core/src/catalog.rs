@@ -242,6 +242,17 @@ pub fn catalog() -> Vec<CardKind> {
                      opt("cobblestone", "Pierre taillée", None, None),
                  ]), json!("planks")),
              ], free, false),
+        card("mc_decorate_home", Minecraft, "Décorer la maison", "Le bot fabrique l'objet s'il ne l'a pas et le pose contre un mur, dans sa maison finie.", "pencil",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("item", "Objet", select(vec![
+                     opt("torch", "Torche", None, None),
+                     opt("chest", "Coffre", None, None),
+                     opt("crafting_table", "Établi", None, None),
+                     opt("furnace", "Four", None, None),
+                 ]), json!("torch")),
+                 field("count", "Nombre dans la maison", ConfigFieldKind::Number, json!(1)),
+             ], free, false),
         card("mc_say", Minecraft, "Parler", "Le bot écrit un message dans le chat du jeu.", "out",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![field("message", "Message", ConfigFieldKind::Text, json!("Bonjour !"))], free, false),

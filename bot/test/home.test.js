@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homePlan } from "../src/bot/plans.js";
-import { HomeStore, homeState, inHomeShell } from "../src/bot/home.js";
+import { HomeStore, countDecor, decorSpots, homeState, inHomeShell } from "../src/bot/home.js";
 
 const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z === z);
 
@@ -76,4 +76,57 @@ test("the house shell is walls, roof and foundation, nothing outside", () => {
   assert.ok(!inHomeShell(home, { x: 21, y: 64, z: 27 })); // outside
   assert.ok(!inHomeShell(home, { x: 18, y: 67, z: 27 })); // above the roof
   assert.ok(!inHomeShell(null, { x: 18, y: 66, z: 27 })); // no house yet
+});
+
+test("a finished plank house turns to stone by itself, walls first, keeping some for the tools", async () => {
+  const { Vec3 } = await import("vec3");
+  const { makeExecutors } = await import("../src/bot/tools.js");
+  const data = (await import("minecraft-data")).default("1.21.4");
+  const key = (p) => `${p.x},${p.y},${p.z}`;
+  const world = new Map();
+  for (let x = -2; x < 8; x++) for (let z = -4; z < 8; z++) world.set(`${x},63,${z}`, "grass_block");
+  const plan = homePlan({ width: 5, depth: 5, height: 2 });
+  for (const b of plan.blocks) world.set(`${b.x},${64 + b.y},${b.z}`, "oak_planks");
+  world.delete("0,64,3"); // a hole a creeper made
+  const stack = { name: "cobblestone", type: data.itemsByName.cobblestone.id, count: 40 };
+  const bot = {
+    registry: data,
+    game: { gameMode: "survival" },
+    time: { timeOfDay: 3000 },
+    health: 20,
+    food: 20,
+    entities: {},
+    entity: { position: new Vec3(2.5, 64, 2.5) },
+    inventory: { items: () => [stack], slots: [] },
+    pathfinder: { movements: {}, setMovements() {}, setGoal() {}, goto: async () => {} },
+    blockAt: (p) => {
+      const name = world.get(key(p)) ?? "air";
+      return { name, type: name, position: p, boundingBox: name === "air" ? "empty" : "block", diggable: true };
+    },
+    equip: async () => {},
+    dig: async (b) => world.delete(key(b.position)),
+    digTime: () => 0,
+    stopDigging() {},
+    placeBlock: async (b, f) => (stack.count--, world.set(key(b.position.offset(f.x, f.y, f.z)), "cobblestone")),
+  };
+  const store = { get: () => ({ origin: { x: 0, y: 64, z: 0 }, built: { width: 5, depth: 5, height: 2, material: "planks" } }), set() {} };
+  const { reinforce_home } = makeExecutors(bot, { home: store });
+  assert.equal(await reinforce_home(), "House reinforced: 8 of 55 blocks are stone.");
+  assert.ok(![...world].some(([k, n]) => k.split(",")[1] === "66" && n === "cobblestone"), "walls before the roof");
+  for (let i = 0; i < 3; i++) await reinforce_home();
+  assert.equal(world.get("0,64,3"), "cobblestone", "the hole is repaired");
+  assert.equal(stack.count, 8, "stone is kept for the tools");
+  stack.count = 60;
+  for (let i = 0; i < 3; i++) await reinforce_home();
+  assert.equal(await reinforce_home(), null, "all stone: nothing left to do");
+});
+
+test("decoration stands along the walls, never in line with the door, and is counted", () => {
+  const home = { origin: { x: 10, y: 64, z: 20 }, built: { width: 5, depth: 5 }, decor: { torch: 1 } };
+  const spots = decorSpots(home);
+  assert.equal(spots.length, 6);
+  assert.ok(spots.every((p) => p.x !== 12 && p.x > 10 && p.x < 14 && p.z > 20 && p.z < 24));
+  assert.equal(countDecor(home, (p) => (p.x === 11 ? "chest" : "air")).chest, 3);
+  assert.equal(countDecor(home, () => undefined).torch, 1, "too far to see: as last counted");
+  assert.equal(countDecor({ origin: home.origin, built: null }, () => "torch").torch, 0, "no house, no decoration");
 });

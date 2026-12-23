@@ -43,7 +43,7 @@ import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
 import type { Wire } from "./types/generated/Wire";
 import type { WireCheck } from "./types/generated/WireCheck";
-import { boxFrom, CARD, deleteZone, groupColumns, subscriptions, zoneActivity, zoneAt, type Box } from "./zones";
+import { boxFrom, CARD, deleteZone, groupColumns, ping, subscriptions, zoneActivity, zoneAt, type Box } from "./zones";
 import { t } from "@/i18n";
 
 /** En dessous de ce zoom, le canevas passe au niveau « Zones ». */
@@ -91,6 +91,8 @@ const objectiveBox = (o: Catalog["objectives"][number], p: { x: number; y: numbe
   const width = 260 * o.steps.length + CARD.width + 48;
   return { x: Math.round(p.x - width / 2), y: Math.round(p.y - 130), width, height: 262 };
 };
+/** Cadre de la zone qu'une carte crée autour d'elle. */
+const cardFrame = (c: { x: number; y: number }): Box => ({ x: c.x - 24, y: c.y - 78, width: CARD.width + 48, height: CARD.height + 102 });
 const zoneBox = (p: { x: number; y: number }): Box => ({ x: Math.round(p.x - 260), y: Math.round(p.y - 130), width: 520, height: 260 });
 
 export function Editor({ projectId }: { projectId: string }) {
@@ -259,6 +261,17 @@ function Canvas({
     [cd],
   );
 
+  // ---- Ping du plan : les cartes que rien ne mène à jouer, par zone, et celles où il manque un fil.
+  const silent = useMemo(() => {
+    const starts = cards.filter((c) => kindOf(c.kind)?.family === "trigger").map((c) => c.id);
+    const reached = ping(links, starts);
+    const missed = cards.filter((c) => !reached.has(c.id));
+    const fed = new Set([...links.map((w) => w.target), ...links.filter((w) => w.targetPort === TOOLS_PORT).map((w) => w.source)]);
+    const byZone = new Map<string, number>();
+    for (const c of missed) if (c.zoneId) byZone.set(c.zoneId, (byZone.get(c.zoneId) ?? 0) + 1);
+    return { missed, zones: byZone, cut: new Map(missed.filter((c) => !fed.has(c.id)).map((c) => [c.id, c])), started: starts.length > 0 };
+  }, [cards, links, kindOf]);
+
   // ---- Nœuds React Flow dérivés du document Yjs (on garde sélection et mesures locales).
   const [nodes, setNodes] = useState<AnyNode[]>([]);
   useEffect(() => {
@@ -280,6 +293,7 @@ function Canvas({
           zone: z,
           summary: level === "zones",
           activity: activity.get(z.id)!,
+          silent: silent.zones.get(z.id) ?? 0,
           onStop: readonly ? undefined : stop,
           onResize: onZoneResize,
         },
@@ -299,6 +313,7 @@ function Canvas({
               live: (live[`card:${c.id}`] ?? undefined) as CardLive | undefined,
               bounds: (live[`bounds:${c.id}`] ?? undefined) as BoundsLive | undefined,
               onDecide: readonly ? undefined : decide,
+              cutOff: silent.cut.has(c.id),
               onQuota: readonly ? undefined : (id: string, n: number) => cd.setQuota(id, n),
             },
           },
@@ -306,7 +321,7 @@ function Canvas({
       });
       return [...zoneNodes, ...cardNodes].map(keep);
     });
-  }, [cd, cards, zones, level, activity, kindOf, catalog, onZoneResize, live, decide, stop, readonly]);
+  }, [cd, cards, zones, level, activity, kindOf, catalog, onZoneResize, live, decide, stop, readonly, silent]);
 
   // ---- Fils : au niveau Zones, les fils entre zones se fondent en un faisceau.
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
@@ -505,7 +520,14 @@ function Canvas({
     if (!drop) while (all.some((c) => Math.abs(c.x - at.x) < CARD.width + 20 && Math.abs(c.y - at.y) < CARD.height)) at = { ...at, x: at.x + 260 };
     cd.transact(() => {
       cd.cards.set(id, { id, kind: kindId, label: source?.label ?? kind.label, ...at, config: source?.config ?? localDefaults(kind), zoneId: drop ? undefined : near?.zoneId });
+      // Lâchée dans le vide, la carte crée sa zone autour d'elle, comme un objectif.
+      if (!zoneAt(cd.zones.values(), { x: at.x + CARD.width / 2, y: at.y + 35 })) {
+        const z = newId("z");
+        cd.zones.set(z, { ...cardFrame(at), id: z, label: t(kind.label), color: "#F1EFE8" });
+      }
       cd.settleCard(id);
+      const zone = cd.cards.get(id)?.zoneId;
+      if (zone) cd.claimCards(zone, true);
     });
     reveal(id, { ...at, ...CARD });
   };
@@ -556,7 +578,7 @@ function Canvas({
   const [host, setHost] = useState<Box>();
   const dragged = useRef(false);
   const place = (item: Dragged, p: { x: number; y: number }): Box =>
-    "zone" in item ? zoneBox(p) : "objective" in item && !zoneAt(cd.zones.values(), p) ? objectiveBox(item.objective, p) : { ...cardAt(p), ...CARD };
+    "zone" in item ? zoneBox(p) : "objective" in item && !zoneAt(cd.zones.values(), p) ? objectiveBox(item.objective, p) : zoneAt(cd.zones.values(), p) ? { ...cardAt(p), ...CARD } : cardFrame(cardAt(p));
   const drop = (item: Dragged, p: { x: number; y: number }) => {
     if ("zone" in item) return addZone(zoneBox(p));
     if ("card" in item) return addCard(item.card, item.source, p);
@@ -834,6 +856,18 @@ function Canvas({
             nodesDraggable={!readonly}
             nodesConnectable={!readonly}
             elementsSelectable={!readonly}
+            // Suppression au clavier : c'est nous qui retirons les cartes, pour recoudre leurs fils.
+            onBeforeDelete={async ({ nodes: gone, edges: cut }) => {
+              if (!gone.length) return true;
+              cd.transact(() => {
+                for (const e of cut) if (e.selected) cd.wires.delete(e.id);
+                for (const n of gone) {
+                  if (cd.zones.has(n.id)) deleteZone(cd, n.id);
+                  else if (cd.cards.has(n.id)) cd.removeCard(n.id);
+                }
+              });
+              return false;
+            }}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onNodeDrag={(_, n) => setHost(n.type === "card" ? zoneAt(cd.zones.values(), { x: n.position.x + CARD.width / 2, y: n.position.y + 35 }) : undefined)}
@@ -885,6 +919,19 @@ function Canvas({
                 {t("Dessinez la zone autour des cartes à regrouper · Échap pour annuler")}
               </p>
             </div>
+          )}
+          {silent.started && silent.cut.size > 0 && (
+            <button
+              type="button"
+              className="absolute bottom-3 left-1/2 z-10 max-w-[70%] -translate-x-1/2 rounded-lg border border-amber-500/60 bg-background px-3 py-2 text-left text-xs shadow-lg"
+              title={t("Montrer la carte")}
+              onClick={() => {
+                const c = [...silent.cut.values()][0];
+                rf.setCenter(c.x + CARD.width / 2, c.y + CARD.height / 2, { zoom: 1, duration: 300 });
+              }}
+            >
+              <strong className="text-amber-600 dark:text-amber-400">{t("Plan coupé")}</strong> · {t("{0} carte(s) jamais jouée(s). Fil manquant vers : {1}", silent.missed.length, [...silent.cut.values()].map((c) => t(c.label)).join(", "))}
+            </button>
           )}
           <BotCamera projectId={project.id} readonly={readonly} />
           {cards.length === 0 && zones.length === 0 && (

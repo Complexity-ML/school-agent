@@ -38,6 +38,7 @@ export const DEFAULT_CONFIG = {
     "build_plan",
     "build_home",
     "take_shelter",
+    "decorate_home",
   ],
   // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
   approval: [],
@@ -64,6 +65,7 @@ export function normalize(input = {}) {
     instructions: String(c.instructions ?? "").slice(0, 2000),
     creativity: clamp(Number(c.creativity), 0, 1, DEFAULT_CONFIG.creativity),
     tools: unique(c.tools).filter((t) => ALL_TOOLS.includes(t)),
+    knownTools: ALL_TOOLS,
     approval: unique(c.approval).filter((t) => ALL_TOOLS.includes(t)),
     forbiddenBlocks: unique(c.forbiddenBlocks)
       .map((b) => String(b).trim().toLowerCase())
@@ -86,7 +88,10 @@ export class ConfigStore {
 
   read() {
     try {
-      return JSON.parse(fs.readFileSync(this.file, "utf8"));
+      const saved = JSON.parse(fs.readFileSync(this.file, "utf8"));
+      // A tool added since this file was written is new to the student, not refused by them: give it.
+      const known = saved.knownTools ?? ALL_TOOLS.filter((t) => t !== "decorate_home");
+      return saved.tools ? { ...saved, tools: [...saved.tools, ...DEFAULT_CONFIG.tools.filter((t) => !known.includes(t))] } : saved;
     } catch {
       return {};
     }

@@ -37,6 +37,7 @@ export class Agent {
     this.maxSteps = maxSteps;
     this.log = log;
     this.body = Promise.resolve();
+    this.waiting = 0;
   }
 
   // options: ask(question) for approvals, onStep(event) to show progress,
@@ -135,9 +136,19 @@ export class Agent {
       if (!(await this.gate.request(what))) return "The teacher did not approve this action.";
     }
     if (FREE_TOOLS.has(name)) return attempt(execute, args);
-    const turn = this.body.then(() => attempt(execute, args));
-    this.body = turn;
+    return this.takeTurn(() => attempt(execute, args));
+  }
+
+  // One body, one action at a time: runs `action` once the previous ones are done.
+  takeTurn(action) {
+    this.waiting++;
+    const turn = this.body.then(action).finally(() => this.waiting--);
+    this.body = turn.catch(() => {});
     return turn;
+  }
+
+  get idle() {
+    return this.waiting === 0;
   }
 }
 

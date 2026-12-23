@@ -542,7 +542,9 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str, pl
         Place::Theme | Place::At(..) => None,
     };
     if let Place::At(x, y) = place {
-        frames.push(Frame::new(o.theme, x, y));
+        // Le thème nomme la zone ; s'il en existe déjà une, l'objectif (« Outil : pioche… » donne « Outil »).
+        let name = if by_label(o.theme).is_some() { o.label.split(" :").next().unwrap_or(o.label) } else { o.theme };
+        frames.push(Frame::new(name, x, y));
     }
     // L'élève a choisi l'endroit : le cycle, s'il faut le créer, va au même endroit que l'objectif.
     let here = matches!(place, Place::At(..)).then_some(0);

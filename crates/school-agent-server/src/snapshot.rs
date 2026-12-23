@@ -27,6 +27,11 @@ pub fn canvas(doc: &Doc) -> Canvas {
     Canvas { cards, wires, zones }
 }
 
+/// Ping du plan : quelles zones répondent, et où il manque un fil.
+pub fn ping(canvas: &Canvas) -> school_agent_core::ping::Ping {
+    school_agent_core::ping::ping(canvas, |kind| school_agent_core::catalog::find(kind).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger))
+}
+
 /// Contenu brut d'une map racine (`live`, `runs`, `proposals`) en JSON, clé → valeur.
 pub fn map_json(doc: &Doc, name: &str) -> serde_json::Map<String, serde_json::Value> {
     let map = doc.get_or_insert_map(name);

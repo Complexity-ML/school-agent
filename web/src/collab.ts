@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { wsBase } from "./api";
-import { CARD, cardQuota, contains, makeRoom, quotaPatch, zoneAt } from "./zones";
+import { CARD, cardQuota, contains, joins, makeRoom, quotaPatch, zoneAt } from "./zones";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { Wire } from "./types/generated/Wire";
 import type { Zone } from "./types/generated/Zone";
@@ -114,14 +114,19 @@ export class CanvasDoc {
     });
   }
 
-  removeCard(id: string) {
+  /** Supprime la carte. Le plan reste relié, comme dans n8n : ce qui menait à elle mène à sa suite
+   *  (la sortie « non » d'une Condition). Renvoie les fils ainsi recousus. */
+  removeCard(id: string): string[] {
+    const added = joins([...this.wires.values()], id).map((w) => ({ ...w, id: `w${crypto.randomUUID().replaceAll("-", "")}` }));
     this.transact(() => {
+      for (const w of added) this.wires.set(w.id, w);
       this.cards.delete(id);
       for (const z of this.zones.values()) {
         if (z.listenTo === id || z.entryCard === id) this.patchZone(z.id, {listenTo:"", entryCard:""});
       }
       for (const [wid, w] of this.wires) if (w.source === id || w.target === id) this.wires.delete(wid);
     });
+    return added.map((w) => w.id);
   }
 
   /** Supprime une zone avec ses cartes et leurs fils. Renvoie de quoi tout remettre. */
@@ -131,12 +136,14 @@ export class CanvasDoc {
     const ids = new Set(cards.map((c) => c.id));
     const wires = [...this.wires.values()].filter((w) => ids.has(w.source) || ids.has(w.target));
     const listeners = [...this.zones.values()].filter((z) => z.id !== id && ids.has(z.listenTo ?? ""));
+    const joined: string[] = [];
     this.transact(() => {
-      for (const c of cards) this.removeCard(c.id);
+      for (const c of cards) joined.push(...this.removeCard(c.id));
       this.zones.delete(id);
     });
     const restore = () =>
       this.transact(() => {
+        for (const w of joined) this.wires.delete(w);
         if (zone) this.zones.set(id, zone);
         for (const c of cards) this.cards.set(c.id, c);
         // Un fil vers une carte supprimée entre-temps ne revient pas.

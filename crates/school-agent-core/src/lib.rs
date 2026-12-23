@@ -9,6 +9,7 @@ pub mod canvas;
 pub mod catalog;
 pub mod cost;
 pub mod objectives;
+pub mod ping;
 pub mod plan;
 pub mod wires;
 

@@ -10,10 +10,11 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { botState, closeStrayWindows, serverReady, startReflexes } from "./bot/survival.js";
+import { botState, closeStrayWindows, serverReady, startReflexes, startUpkeep } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
-import { HomeStore, homeState, inHomeShell } from "./bot/home.js";
+import { Vec3 } from "vec3";
+import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
 import { tidyMoves } from "./bot/moves.js";
 import { startOverlay } from "./bot/overlay.js";
@@ -114,7 +115,11 @@ function connect() {
       gate,
       log: (line) => console.log(`  ${line}`),
     });
-    hub.attach(agent, executors, { ping: () => serverReady(bot), state: () => ({ ...botState(bot), home: homeState(homes.get()) }) });
+    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, report: (text) => hub.reflex(text) }));
+    hub.attach(agent, executors, {
+      ping: () => serverReady(bot),
+      state: () => ({ ...botState(bot), home: { ...homeState(homes.get()), ...countDecor(homes.get(), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name) } }),
+    });
     const health = startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
     release.push(health.stop);
     console.log(`Connected as ${bot.username}.`);

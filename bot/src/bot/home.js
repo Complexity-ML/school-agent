@@ -20,6 +20,30 @@ export class HomeStore {
   }
 }
 
+// What the bot can put in its house. Counted inside it, so a rule like `input.home.torch < 2` holds.
+export const DECOR = ["torch", "chest", "crafting_table", "furnace"];
+
+// Cells along the inner walls, except in line with the door: the way in and the middle stay free.
+export function decorSpots({ origin, built: { width, depth } }) {
+  const door = Math.floor(width / 2);
+  const spots = [];
+  for (let z = depth - 2; z >= 1; z--)
+    for (let x = 1; x < width - 1; x++) {
+      const alongWall = x === 1 || x === width - 2 || z === depth - 2;
+      if (alongWall && x !== door) spots.push({ x: origin.x + x, y: origin.y, z: origin.z + z });
+    }
+  return spots;
+}
+
+// How many of each decoration stand in the house. Too far to see it: as last counted.
+export function countDecor(home, nameAt) {
+  const none = Object.fromEntries(DECOR.map((d) => [d, 0]));
+  if (!home?.built) return none;
+  const names = decorSpots(home).map(nameAt);
+  if (names.some((n) => n === undefined)) return { ...none, ...home.decor };
+  return Object.fromEntries(DECOR.map((d) => [d, names.filter((n) => n === d).length]));
+}
+
 // What the cards see: 0 until a house is finished, so a rule like `input.home.width < 5` holds.
 export function homeState(home) {
   const built = home?.built;

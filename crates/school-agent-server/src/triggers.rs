@@ -180,10 +180,10 @@ pub fn next_fire(cron: &str, tz: &str, after: DateTime<Utc>) -> Result<DateTime<
     Ok(next.with_timezone(&Utc))
 }
 
-/// Vérifie les horaires toutes les 15 secondes et lance les flux dus.
+/// Vérifie les horaires toutes les 5 secondes et lance les flux dus.
 pub fn start(s: AppState) {
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(15));
+        let mut tick = tokio::time::interval(Duration::from_secs(5));
         loop {
             tick.tick().await;
             if let Err(e) = due(&s).await {
@@ -208,6 +208,11 @@ async fn due(s: &AppState) -> anyhow::Result<()> {
         if next > now {
             continue;
         }
+        // Un horaire ne double pas sa propre partie : tant que le run précédent de cette carte tourne
+        // (un cycle de survie plus long que l'intervalle), le créneau attend et part dès qu'il finit.
+        if crate::db::trigger_running(&s.db, project, &card).await? {
+            continue;
+        }
         // Une seule instance prend le créneau ; les créneaux manqués (serveur arrêté) ne sont pas rejoués.
         let taken = sqlx::query("UPDATE schedules SET last_fire=$4 WHERE project_id=$1 AND card_id=$2 AND last_fire=$3")
             .bind(project)
@@ -218,12 +223,6 @@ async fn due(s: &AppState) -> anyhow::Result<()> {
             .await?
             .rows_affected()
             == 1;
-        // Un horaire ne double pas sa propre partie : tant que le run précédent de cette carte
-        // tourne (un cycle de survie plus long que l'intervalle), le créneau est sauté.
-        if taken && crate::db::trigger_running(&s.db, project, &card).await? {
-            tracing::info!(%project, card, "horaire sauté : le run précédent tourne encore");
-            continue;
-        }
         if taken {
             let payload = json!({ "heure": next.with_timezone(&zone(r.get("tz")).unwrap_or(chrono_tz::Europe::Paris)).to_rfc3339() });
             if let Err(e) = launch(s, project, &card, payload, false).await {

@@ -35,6 +35,9 @@ pub struct RunInput {
     pub plan: Plan,
     pub payload: Value,
     pub roles: BTreeMap<String, Role>,
+    /// Réponse du ping au départ : vide si toutes les zones répondent.
+    #[serde(default)]
+    pub alert: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,6 +268,9 @@ async fn execute(ctx: &mut WorkflowContext<FlowWorkflow>, input: &RunInput) -> W
                 store(&mut outputs, &step.id, &outcome.outputs);
             }
         }
+    }
+    if !input.alert.is_empty() {
+        summary = format!("{summary} · {}", input.alert);
     }
     Ok(Ok(summary))
 }

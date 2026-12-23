@@ -300,7 +300,7 @@ pub(crate) async fn launch(s: &AppState, id: Uuid, trigger: &str, payload: serde
     db::insert_run(&s.db, run_uuid, id, &workflow_id, trigger, zone.as_deref(), &zones).await?;
     engine::live::write(&s.rooms, id, vec![("runs", run_id.clone(), engine::run_entry(trigger, zone.as_deref(), &zones, &workflow_id, &payload))]).await?;
     let roles = engine::roles(&plan);
-    let input = engine::workflow::RunInput { project: id, run_id: run_id.clone(), plan, payload, roles };
+    let input = engine::workflow::RunInput { project: id, run_id: run_id.clone(), plan, payload, roles, alert: snapshot::ping(&canvas).alert };
     if let Err(e) = s.engine.start(input).await {
         tracing::error!(error = %e, "démarrage du workflow");
         return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("Impossible de démarrer l'exécution : {e}")));

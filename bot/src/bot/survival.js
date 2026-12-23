@@ -649,6 +649,28 @@ async function equipWeapon(bot) {
 
 // Reflexes that run on their own, outside the model: eating when hungry and, if the
 // rule card allows it, fighting monsters that come close. report() tells the hub.
+// Between two orders, by day, the bot looks after its house on its own (reinforce_home).
+const UPKEEP_RANGE = 48;
+const UPKEEP_PAUSE_MS = 5 * 60 * 1000; // after a pass that failed
+export function startUpkeep(bot, { agent, reinforce, report = () => {} }) {
+  let pausedUntil = 0;
+  const timer = setInterval(async () => {
+    const home = bot.home?.();
+    if (!home || !bot.entity || !agent.idle || Date.now() < pausedUntil) return;
+    const { x, y, z } = home.origin;
+    if (sensors(bot).danger || Math.hypot(bot.entity.position.x - x, bot.entity.position.y - y, bot.entity.position.z - z) > UPKEEP_RANGE) return;
+    try {
+      const done = await agent.takeTurn(reinforce);
+      if (done) report(done);
+      else pausedUntil = Date.now() + 60000; // nothing to do: look again in a minute
+    } catch (error) {
+      pausedUntil = Date.now() + UPKEEP_PAUSE_MS;
+      report(error.message);
+    }
+  }, 5000);
+  return () => clearInterval(timer);
+}
+
 export function startReflexes(bot, { getConfig, report = () => {} }) {
   let busy = false;
   const timer = setInterval(async () => {

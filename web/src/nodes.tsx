@@ -19,12 +19,16 @@ export type CardNodeData = {
   live?: CardLive;
   bounds?: BoundsLive;
   onDecide?: (cardId: string, runId: string, approved: boolean) => void;
+  /** Aucun fil n'y mène : le plan ne la jouera pas. */
+  cutOff?: boolean;
   onQuota?: (cardId: string, value: number) => void;
 };
 export type ZoneNodeData = {
   zone: Zone;
   summary: boolean;
   activity: ZoneActivity;
+  /** Cartes de la zone que le ping n'atteint pas. */
+  silent: number;
   onStop?: (zoneId: string) => void;
   onResize: (id: string, r: { x: number; y: number; width: number; height: number }) => void;
 };
@@ -75,7 +79,7 @@ const isTool = (p: PortSpec) => p.port_type === "tool";
 const colorOf = (ports: Catalog["portTypes"], t: string) => ports.find((p) => p.id === t)?.color ?? "#888";
 
 export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
-  const { card, kind, portColor, live, bounds, onDecide, onQuota } = data;
+  const { card, kind, portColor, live, bounds, onDecide, onQuota, cutOff } = data;
   const quota = onQuota && cardQuota(card);
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
   const fam = op?.color ?? FAMILY_COLOR[kind.family] ?? "#5E6068";
@@ -108,7 +112,8 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
         </div>
       )}
       {kind.id === "bounds" && <BoundsView card={card} bounds={bounds} />}
-      {live && (
+      {cutOff && <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">{t("Non reliée : elle ne sera pas jouée")}</p>}
+      {live && !cutOff && (
         <div className={`card-status ${status}`} title={t(live.message)}>
           <strong>{STATUS_LABEL[live.status] ?? live.status}</strong> {t(live.message)}
         </div>
@@ -157,7 +162,7 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
 });
 
 export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) => {
-  const { zone, summary, activity, onStop, onResize } = data;
+  const { zone, summary, activity, silent, onStop, onResize } = data;
   const { running, state, errors, waiting, members } = activity;
   const count = members.length;
   return (
@@ -173,7 +178,7 @@ export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) =
       )}
       <div className="zone-head">
         <span className="zone-label">{t(zone.label)}</span>
-        {!summary && <span className={`zone-state ${errors ? "alert" : waiting ? "waiting" : ""}`}>{state}</span>}
+        {!summary && <span className={`zone-state ${errors || silent ? "alert" : waiting ? "waiting" : ""}`}>{silent ? t("Pas de réponse : {0} carte(s) coupée(s)", silent) : state}</span>}
         <span className="zone-right">
           {onStop && running > 0 && (
             <Button

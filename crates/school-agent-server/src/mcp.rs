@@ -328,7 +328,19 @@ out(quality::decide(&self.state,uuid(&a.project_id,"project_id")?,uuid(&a.review
         if !matches!(p.role.as_deref(),Some("owner"|"admin"|"editor")){return Err("Lecture seule".into())}
         let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
         let palette=environments::palette::for_project(&self.state.db,p.id).await.map_err(|e|e.to_string())?;
-        out(room.with_doc(|doc|crate::canvas_edit::apply(doc,a,p.beta_bounded,u.can_bounds,&palette))?)
+        out(room.with_doc(|doc|{
+            let mut done=crate::canvas_edit::apply(doc,a,p.beta_bounded,u.can_bounds,&palette)?;
+            done["ping"]=json!(snapshot::ping(&snapshot::canvas(doc)));
+            Ok::<_,String>(done)
+        })?)
+    }
+
+    #[tool(description="Ping du plan : part des déclencheurs et suit les fils ; chaque zone atteinte répond pong. Une zone muette n'est jamais jouée : cut donne les cartes où il manque un fil entrant, stopsAfter les cartes après lesquelles le plan s'arrête. Corriger avec edit_canvas (sa réponse contient le ping suivant), jusqu'à ok.",annotations(read_only_hint=true,open_world_hint=false))]
+    async fn ping_plan(&self,Extension(parts):Extension<Parts>,Parameters(a):Parameters<ProjectArg>)->ToolResult{
+        user(&parts)?;
+        let p=self.project(&parts,&a.project_id).await?;
+        let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
+        out(json!(snapshot::ping(&room.with_doc(snapshot::canvas))))
     }
 
     #[tool(description="Liste les objectifs Minecraft prédéfinis : identifiant, libellé, règle (vraie tant que l'objectif n'est pas atteint) et actions.",annotations(read_only_hint=true,open_world_hint=false))]

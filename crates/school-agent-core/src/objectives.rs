@@ -39,6 +39,7 @@ pub const SAFETY: &str = "Départ et sécurité";
 const WOOD: &str = "Bois";
 const TOOLS: &str = "Outils";
 const HOME: &str = "Maison";
+const DECOR: &str = "Décoration";
 
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
@@ -64,6 +65,14 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_build_home", json!({ "width": 5, "depth": 5, "height": 2, "material": "planks" }))]),
         objective(TOOLS, "furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
             vec![("mc_craft_item", json!({ "item": "furnace" }))]),
+        objective(DECOR, "home_table", "Établi dans la maison : 1", "Le bot pose un établi dans sa maison finie.", "input.home.crafting_table < 1",
+            vec![("mc_decorate_home", json!({ "item": "crafting_table", "count": 1 }))]),
+        objective(DECOR, "home_chest", "Coffres : 1", "Le bot fabrique un coffre (8 planches) et le pose dans sa maison finie.", "input.home.chest < 1",
+            vec![("mc_decorate_home", json!({ "item": "chest", "count": 1 }))]),
+        objective(DECOR, "home_furnace", "Four dans la maison : 1", "Le bot pose un four (8 pierres taillées) dans sa maison finie.", "input.home.furnace < 1",
+            vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))]),
+        objective(DECOR, "home_torches", "Torches : 2", "Le bot cherche du charbon, fabrique des torches et éclaire sa maison finie.", "input.home.torch < 2",
+            vec![("mc_dig_block", json!({ "block": "coal_ore", "count": 1 })), ("mc_decorate_home", json!({ "item": "torch", "count": 2 }))]),
     ]
 }
 

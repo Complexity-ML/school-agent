@@ -6,6 +6,7 @@ import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./pla
 import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
+import { DECOR, countDecor, decorSpots, inHomeShell } from "./home.js";
 import { seek } from "./seek.js";
 import {
   canLeanOn,
@@ -70,6 +71,12 @@ export const TOOL_DEFINITIONS = [
     ["width", "depth"],
   ),
   fn(
+    "decorate_home",
+    "Furnish the bot's finished house: makes the item if it does not carry one and places it along an inner wall, until the house has `count` of them.",
+    { item: { type: "string", enum: DECOR }, count: { type: "integer", minimum: 1, maximum: 12 } },
+    ["item"],
+  ),
+  fn(
     "build_plan",
     `Build a structure from a plan written in text layers, starting 2 blocks in front of the bot. Layer 1 is the ground; each line goes one block further, each character one block to the right; "." is air. Example:\n${PLAN_FORMAT}`,
     { plan: { type: "string", description: "The plan, in the text layer format." } },
@@ -113,7 +120,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
   // Places `blocks` from `origin`: bottom layer first, far side first. Cells in `clear` are dug out
   // first. With `partial`, runs out of materials quietly and reports how many are missing.
   const buildAt = (...args) => withTowers(bot, () => placeAll(...args));
-  async function placeAll(origin, blocks, { clear = [], partial = false } = {}) {
+  async function placeAll(origin, blocks, { clear = [], partial = false, max = Infinity, reserve = 0 } = {}) {
     const creative = bot.game?.gameMode === "creative";
     let placed = 0;
     let missing = 0;
@@ -121,7 +128,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     for (const c of clear) {
       if (shouldStop()) return { placed, total: blocks.length, skipped, missing, stopped: true };
       const here = bot.blockAt(origin.offset(c.x, c.y, c.z));
-      if (here && here.boundingBox !== "empty" && here.diggable && !here.name.endsWith("_door"))
+      if (here && here.boundingBox !== "empty" && here.diggable && !here.name.endsWith("_door") && !DECOR.includes(here.name))
         await digBlock(bot, here).catch(() => skipped.push(`air at layer ${c.y + 1}`));
     }
     const order = buildOrder(blocks);
@@ -132,15 +139,18 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const pos = origin.offset(b.x, b.y, b.z);
       onProgress({ done: i, total: order.length, block: b.block });
       const here = bot.blockAt(pos);
-      if (isA(here?.name, b.block)) continue;
-      if (partial && !creative && !countItem(b.block)) {
+      if (isA(here?.name, b.block) || (partial && here?.name === STRONG)) continue;
+      if (partial && !creative && countItem(b.block) <= reserve) {
         missing++;
         continue;
       }
       try {
-        if (here && here.name !== "air" && here.boundingBox !== "empty") await digBlock(bot, here);
+        if (here && here.name !== "air" && here.boundingBox !== "empty") {
+          if (bot.entity.position.distanceTo(pos) > 4) await travel(bot, new goals.GoalNear(pos.x, pos.y, pos.z, 3), "the build spot", 15000);
+          await digBlock(bot, here);
+        }
         await placeAt(bot, pos, b.block, creative);
-        placed++;
+        if (++placed >= max) break;
       } catch {
         skipped.push(`${b.block} at layer ${b.y + 1}`);
       }
@@ -267,7 +277,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
         const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 256 })).find(
-          (p) => !skipped.has(p.toString()) && fromTheGround(bot, p),
+          (p) => !skipped.has(p.toString()) && fromTheGround(bot, p) && !inHomeShell(bot.home?.(), p),
         );
         if (!spot) {
           // None left around: go and look further, unless some are there but out of reach.
@@ -412,13 +422,60 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return `House ${size}: ${total - missing - skipped.length} of ${total} blocks in place (${placed} just now); still needs ${left}.`;
     },
 
+    async decorate_home({ item, count = 1 }) {
+      if (!DECOR.includes(item)) throw new Error(`I can put these in my house: ${DECOR.join(", ")}.`);
+      const saved = home?.get();
+      if (!saved?.built) return "My house is not finished yet: the decoration comes after.";
+      const nameAt = (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name;
+      const door = saved.origin.x + Math.floor(saved.built.width / 2);
+      const enter = (z) => travel(bot, new goals.GoalBlock(door, saved.origin.y, z), "the inside of my house", 60000);
+      let placed = 0;
+      for (;;) {
+        // Craft first: a table or stone may be needed outside.
+        if (nameAt(decorSpots(saved)[0]) !== undefined && countDecor(saved, nameAt)[item] >= count) break;
+        if (!countItem(item)) await craft(bot, item, 1);
+        await enter(saved.origin.z + 1);
+        if (countDecor(saved, nameAt)[item] >= count) break;
+        const spot = decorSpots(saved).find((p) => nameAt(p) === "air");
+        if (!spot) throw new Error("There is no room left in my house.");
+        await enter(spot.z);
+        // pong: what was just crafted can take a moment to show up in the inventory
+        const carried = () => bot.inventory.items().find((i) => i.name === item);
+        if (!(await waitFor(bot.inventory, "updateSlot", carried, 5000))) throw new Error(`I no longer carry a ${item}.`);
+        await bot.equip(carried(), "hand");
+        await bot.placeBlock(bot.blockAt(new Vec3(spot.x, spot.y - 1, spot.z)), new Vec3(0, 1, 0));
+        if (nameAt(spot) !== item) throw new Error(`the server did not keep the ${item}`);
+        placed++;
+        home.set({ ...home.get(), decor: countDecor(saved, nameAt) });
+      }
+      return placed ? `Placed ${placed} ${item} in my house.` : `My house already has ${count} ${item}.`;
+    },
+
+    // Upkeep of the finished house, a little at a time: what is missing is repaired and the planks give
+    // way to stone, walls first. Fetches the stone it needs. Returns null when there is nothing to do.
+    async reinforce_home() {
+      const { origin: o, built } = home?.get() ?? {};
+      if (!built) return null;
+      const origin = new Vec3(o.x, o.y, o.z);
+      const { blocks } = homePlan({ ...built, material: STRONG });
+      const weak = () => blocks.filter((b) => bot.blockAt(origin.offset(b.x, b.y, b.z))?.name !== STRONG).length;
+      const before = weak();
+      if (!before) return null;
+      if (countItem(STRONG) <= STONE_RESERVE) return digForStone({ block: "stone", count: 8 });
+      await buildAt(origin, blocks, { partial: true, max: 8, reserve: STONE_RESERVE });
+      const left = weak();
+      if (left >= before) throw new Error("I could not reinforce my house this time.");
+      return `House reinforced: ${blocks.length - left} of ${blocks.length} blocks are stone.`;
+    },
+
     say({ message }) {
       bot.chat(chatLine(message));
       return "Said it.";
     },
   };
 
-  for (const name of ["dig_block", "build_home", "build_plan"]) {
+  const digForStone = tools.dig_block;
+  for (const name of ["dig_block", "build_home", "build_plan", "decorate_home", "reinforce_home"]) {
     const work = tools[name];
     tools[name] = (args) =>
       untilNight(
@@ -478,6 +535,9 @@ function frontOrigin(bot) {
   return bot.entity.position.floored().offset(dx * 2, 0, dz * 2);
 }
 
+// What the finished house is reinforced with, and how much of it stays for the tools.
+const STRONG = "cobblestone";
+const STONE_RESERVE = 8;
 const SHELTER_MAX_MS = 9 * 60 * 1000;
 const SHELTER_BLOCKS = ["dirt", "cobblestone", "planks"];
 

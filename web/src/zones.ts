@@ -1,9 +1,12 @@
 import { toast } from "sonner";
+import { contains, type Point } from "./plan";
 import type { CanvasDoc, CardLive, RunEntry } from "./collab";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { Zone } from "./types/generated/Zone";
 import type { Wire } from "./types/generated/Wire";
 import { t } from "@/i18n";
+
+export * from "./plan";
 
 /** Supprime la zone et ses cartes ; la notification permet de revenir en arrière. */
 export function deleteZone(cd: CanvasDoc, id: string) {
@@ -53,50 +56,9 @@ export function groupColumns(cards: CardInstance[], family: (kind:string)=>strin
   return groups;
 }
 
-export type Box = { x: number; y: number; width: number; height: number };
-/** Place que prend une carte sur le canevas. */
-export const CARD = { width: 210, height: 110 };
-type Point = { x: number; y: number };
-/** Cadre tracé d'un coin à l'autre, dans n'importe quel sens. */
-export const boxFrom = (a: Point, b: Point): Box => ({
-  x: Math.round(Math.min(a.x, b.x)),
-  y: Math.round(Math.min(a.y, b.y)),
-  width: Math.round(Math.abs(a.x - b.x)),
-  height: Math.round(Math.abs(a.y - b.y)),
-});
-
-export const contains = (z: Box, p: Point) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height;
 /** Zone sous ce point ; la plus petite si plusieurs se superposent. */
 export const zoneAt = (zones: Iterable<Zone>, p: Point) =>
   [...zones].filter((z) => contains(z, p)).sort((a, b) => a.width * a.height - b.width * b.height)[0];
-
-/** Écart minimal entre deux zones. */
-const GAP = 40;
-const hit = (a: Box, b: Box) => a.x < b.x + b.width + GAP && b.x < a.x + a.width + GAP && a.y < b.y + b.height + GAP && b.y < a.y + a.height + GAP;
-
-/** Fait de la place autour de `anchor`, qui ne bouge pas : ce qui le touche s'écarte, du côté où il est,
- *  et pousse à son tour ses voisins. Renvoie les déplacements. Même règle côté serveur : canvas_edit.rs, `make_room`. */
-export function makeRoom(anchor: Box, others: (Box & { id: string })[]) {
-  const middle = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-  const c = middle(anchor);
-  const away = (b: Box) => Math.hypot(middle(b).x - c.x, middle(b).y - c.y);
-  const settled = [anchor];
-  const moves = new Map<string, { dx: number; dy: number }>();
-  for (const o of [...others].sort((a, b) => away(a) - away(b))) {
-    const right = middle(o).x >= c.x;
-    const below = middle(o).y >= c.y;
-    const box = { ...o };
-    for (let s; (s = settled.find((s) => hit(s, box))); ) {
-      const dx = right ? s.x + s.width + GAP - box.x : s.x - GAP - box.width - box.x;
-      const dy = below ? s.y + s.height + GAP - box.y : s.y - GAP - box.height - box.y;
-      if (Math.abs(dx) <= Math.abs(dy)) box.x += dx;
-      else box.y += dy;
-    }
-    settled.push(box);
-    if (box.x !== o.x || box.y !== o.y) moves.set(o.id, { dx: box.x - o.x, dy: box.y - o.y });
-  }
-  return moves;
-}
 
 // Quota d'un objectif : une carte Condition « input.… < N » (ex. bûches < 8).
 // Le compteur de la carte change N dans la règle, et dans le libellé qui le cite.
@@ -112,9 +74,11 @@ export function quotaPatch(quota: NonNullable<ReturnType<typeof cardQuota>>, val
   const home = quota.path === "input.home.width";
   const n = home ? Math.max(3, Math.min(15, Math.round(value))) : Math.max(1, Math.min(999, Math.round(value)));
   const swap = (text: string) => text.replace(new RegExp(`\\b${quota.value}\\b`, "g"), String(n));
-  const builds = home ? cards.filter((c) => c.zoneId === quota.card.zoneId && c.kind === "mc_build_home") : [];
+  const decor = quota.path.match(/^input\.home\.(\w+)$/)?.[1];
+  const sameZone = cards.filter((c) => c.zoneId === quota.card.zoneId);
+  const builds = home ? sameZone.filter((c) => c.kind === "mc_build_home") : sameZone.filter((c) => c.kind === "mc_decorate_home" && c.config.item === decor);
   return {
     card: { label: swap(quota.card.label), config: { ...quota.card.config, rule: `${quota.path} < ${n}` } },
-    others: builds.map((c) => ({ id: c.id, change: { config: { ...c.config, width: n, depth: n } } })),
+    others: builds.map((c) => ({ id: c.id, change: { config: { ...c.config, ...(home ? { width: n, depth: n } : { count: n }) } } })),
   };
 }
