@@ -1,6 +1,7 @@
 // Going up on a pillar: jump, put a block under the feet, again. No path to work out, so it always
 // answers, even from the bottom of a mine.
 import { Vec3 } from "vec3";
+import { headUnderWater } from "./breath.js";
 import { isA } from "./families.js";
 import { onSite } from "./home.js";
 import { isTree } from "./moves.js";
@@ -55,6 +56,8 @@ export async function climbStraight(bot, y, shouldStop = () => false) {
   let failed = 0;
   while (bot.entity.position.y < y - 0.5) {
     if (shouldStop() || alarm(bot) || failed === TRIES) return false;
+    // Under water it swims: each block it tried to stand on cost seconds of air, and it drowned.
+    if (headUnderWater(bot)) return false;
     const feet = bot.entity.position.floored();
     const above = feet.offset(0, 2, 0);
     try {
