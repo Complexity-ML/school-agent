@@ -247,7 +247,7 @@ pub fn catalog() -> Vec<CardKind> {
              vec![
                  field("width", "Largeur (3 à 15)", ConfigFieldKind::Number, json!(5)),
                  field("depth", "Profondeur (3 à 15)", ConfigFieldKind::Number, json!(5)),
-                 field("height", "Hauteur des murs (2 à 6)", ConfigFieldKind::Number, json!(2)),
+                 field("height", "Hauteur des murs (2 à 6)", ConfigFieldKind::Number, json!(3)),
                  field("material", "Matériau", select(vec![
                      opt("planks", "Planches (tous les bois)", None, None),
                      opt("oak_planks", "Planches de chêne", None, None),

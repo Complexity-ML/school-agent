@@ -1,6 +1,7 @@
 // Survival helpers: choosing the right tool, picking up drops, crafting, eating,
 // and the self-defence reflex. Messages are written for students: when something is
 // impossible the bot says why ("I need a pickaxe to mine stone").
+import { reaches, recoverMs } from "./fight.js";
 import pathfinderPkg from "mineflayer-pathfinder";
 import { familyOf, familyTotals, isA, isFamily, variants } from "./families.js";
 
@@ -154,7 +155,17 @@ export function botState(bot) {
 // `danger` is the one reason to hide: monsters stronger than the bot.
 export const ENEMY_RADIUS = 16;
 export const DANGER_DISTANCE = 12;
-const REFUGE_DISTANCE = 64;
+const REFUGE_DISTANCE = 96;
+const NIGHT_RANGE = 64; // how far from its house the bot goes at night
+
+// At night, on the surface, the bot stays around its house: far away, nothing protects it. Underground
+// the night changes nothing. `spot`: where it wants to go, or where it is.
+const UNDERGROUND = 12;
+export function tooFarTonight(bot, spot = bot.entity?.position) {
+  const home = bot.home?.();
+  if (!home || !spot || !isNight(bot) || bot.entity.position.y < home.origin.y - UNDERGROUND) return false;
+  return Math.hypot(spot.x - home.origin.x, spot.z - home.origin.z) > NIGHT_RANGE;
+}
 
 // The finished house, when it is close enough to run to.
 export function refuge(bot) {
@@ -166,11 +177,24 @@ export function refuge(bot) {
 // Are the monsters around stronger than the bot? Neither the night nor a lone zombie stops the work:
 // it fights and carries on. Its strength is how many zombies it can take on, from its health and what
 // its best weapon does: not even one with bare hands, three with a stone sword.
-// It gives them a fight first: it hides once it is losing, or at once from twice its strength.
+// It gives them a fight first: it hides once it is losing, or at once from one and a half times its strength.
 const LOSING = 14;
+const OVERWHELMED = 1.5;
 const ZOMBIES_PER_DAMAGE = 0.7;
 const FIGHT_RADIUS = 8;
-const STRONG_FOES = { creeper: 2, witch: 2, cave_spider: 2, vindicator: 3, evoker: 4, piglin_brute: 4, ravager: 6, warden: 20 };
+const STRONG_FOES = {
+  creeper: 2,
+  skeleton: 2,
+  stray: 2,
+  bogged: 2,
+  witch: 2,
+  cave_spider: 2,
+  vindicator: 3,
+  evoker: 4,
+  piglin_brute: 4,
+  ravager: 6,
+  warden: 20,
+};
 const FRAIL = 8;
 const isNight = (bot) => (bot.time?.timeOfDay ?? 0) >= 13000 && bot.time.timeOfDay < 23000; // when monsters spawn
 
@@ -178,14 +202,21 @@ const isNight = (bot) => (bot.time?.timeOfDay ?? 0) >= 13000 && bot.time.timeOfD
 // heal, or for the morning when it has nothing to eat.
 export const frailAtNight = (bot) => isNight(bot) && (bot.health ?? 20) <= FRAIL && Boolean(refuge(bot));
 
+const threat = (bot, radius) => hostilesNear(bot, radius).reduce((n, e) => n + (STRONG_FOES[e.name] ?? 1), 0);
+const strengthOf = (bot) => ((bot.health ?? 20) / 20) * ZOMBIES_PER_DAMAGE * damageOf(bestWeapon(bot)?.name);
+
+// May it leave its shelter? Only when it can beat everything that waits outside, or it would be back
+// in a moment.
+export const canGoOut = (bot) => !outmatched(bot) && threat(bot, ENEMY_RADIUS) <= strengthOf(bot);
+
 export function outmatched(bot) {
   if (!bot.entity?.position) return false;
   if (frailAtNight(bot)) return true;
-  const foes = hostilesNear(bot, FIGHT_RADIUS).reduce((n, e) => n + (STRONG_FOES[e.name] ?? 1), 0);
+  const foes = threat(bot, FIGHT_RADIUS);
   if (!foes) return false;
   const health = bot.health ?? 20;
-  const strength = (health / 20) * ZOMBIES_PER_DAMAGE * damageOf(bestWeapon(bot)?.name);
-  return health <= 6 || foes > 2 * strength || (health <= LOSING && foes > strength);
+  const strength = strengthOf(bot);
+  return health <= 6 || foes > OVERWHELMED * strength || (health <= LOSING && foes > strength);
 }
 
 export function sensors(bot) {
@@ -383,6 +414,7 @@ export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS, { watch = t
 }
 
 async function travelOnce(bot, goal, what, timeoutMs, watch) {
+  await bot.surfacing; // breathing first
   await worldReady(bot);
   try {
     return await trip(bot, goal, what, timeoutMs, watch);
@@ -467,6 +499,7 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
 // The tool is taken here, not before walking: on the way the hand may have changed (dirt to fill a gap).
 // And feet on the ground first: digging in mid-air takes five times longer.
 export async function digBlock(bot, block) {
+  await bot.surfacing;
   await bot.meal?.catch(() => {});
   if (toolKind(block)) await equipFor(bot, block);
   for (let i = 0; i < 20 && bot.entity?.onGround === false && !bot.entity.isInWater; i++) await sleep(50);
@@ -723,7 +756,7 @@ export function damageOf(name = "") {
   return kind ? DAMAGE[kind] + (HARDER[material] ?? 0) : 1;
 }
 
-function bestWeapon(bot) {
+export function bestWeapon(bot) {
   const arms = (bot.inventory?.items() ?? []).filter((i) => damageOf(i.name) > 1);
   return arms.sort((a, b) => damageOf(b.name) - damageOf(a.name) || b.name.endsWith("_sword") - a.name.endsWith("_sword"))[0];
 }
@@ -773,20 +806,28 @@ export function startUpkeep(bot, { agent, reinforce, hide, report = () => {} }) 
   };
 }
 
+const TELL_AGAIN_MS = 10000;
 export function startReflexes(bot, { getConfig, report = () => {} }) {
   let busy = false;
+  let struck = 0;
+  const told = new Map(); // monster -> when it was last reported
   const timer = setInterval(async () => {
     if (busy || !bot.entity) return;
     busy = true;
     try {
       const config = getConfig();
       if (config.selfDefense) {
-        const threat = hostilesNear(bot, 4)[0];
-        if (threat) {
+        const foe = hostilesNear(bot, 5).find((e) => reaches(bot, e));
+        if (foe) {
+          // One hand for both: a block being placed goes first, it is over in a moment.
+          if (bot.placing || Date.now() - struck < recoverMs(bestWeapon(bot))) return;
           await equipWeapon(bot);
-          await bot.lookAt(threat.position.offset(0, threat.height * 0.8, 0));
-          bot.attack(threat);
-          report(`Defending myself against a ${threat.name}.`);
+          await bot.lookAt(foe.position.offset(0, foe.height * 0.8, 0), true);
+          if (bot.placing) return;
+          struck = Date.now();
+          bot.attack(foe);
+          if (struck - (told.get(foe.id) ?? 0) > TELL_AGAIN_MS) report(`Defending myself against a ${foe.name}.`);
+          told.set(foe.id, struck);
           return;
         }
       }
@@ -798,7 +839,7 @@ export function startReflexes(bot, { getConfig, report = () => {} }) {
     } finally {
       busy = false;
     }
-  }, 700);
+  }, 100);
   bot.once("end", () => clearInterval(timer));
   return () => clearInterval(timer);
 }

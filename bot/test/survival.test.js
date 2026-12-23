@@ -223,7 +223,9 @@ test("alarm: only monsters stronger than the bot interrupt an action", async () 
   bot.entities[1] = { name: "skeleton", type: "hostile", position: new Vec3(10, 64, 0) };
   assert.equal(alarm(bot), null, "10 blocks away: keep going");
   bot.entities[1].position = new Vec3(4, 64, 0);
-  assert.equal(alarm(bot), null, "one skeleton: the reflexes deal with it");
+  assert.match(alarm(bot), /stronger than me/, "bare hands against an archer");
+  bot.inventory = { items: () => [{ name: "stone_sword" }] };
+  assert.equal(alarm(bot), null, "one skeleton, sword in hand: the reflexes deal with it");
   bot.health = 5;
   assert.match(alarm(bot), /stronger than me \(skeleton at 4 blocks, health 5/);
 });

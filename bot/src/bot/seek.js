@@ -4,13 +4,13 @@ import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { variants } from "./families.js";
 import { fromTheGround, withTowers } from "./moves.js";
-import { Alarmed, travel } from "./survival.js";
+import { digDown } from "./shaft.js";
+import { Alarmed, bestWeapon, damageOf, tooFarTonight, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
 const NEAR = 32; // the bot can get there and dig in one trip
 const FAR = 160; // from the surface down to the deepest ores
-const DOWN = 24; // one leg of digging down
 const ABOVE = 8; // close enough on the map to dig down
 const LEG = 48; // one leg of exploration
 const LEGS = 3; // per card; the next one carries on in the same direction
@@ -22,23 +22,31 @@ const HEADINGS = [
   [0, -1],
 ];
 
-const walkTo = (bot, x, z, what) => travel(bot, new goals.GoalNearXZ(x, z, 6), what, LEG_MS);
+const NIGHT = "it is night, I stay near my house";
+function walkTo(bot, x, z, what) {
+  if (tooFarTonight(bot, { x, z })) throw new Alarmed(`I put off the trip to ${what}: ${NIGHT}.`);
+  return travel(bot, new goals.GoalNearXZ(x, z, 6), what, LEG_MS);
+}
 
 // Walks until one of the blocks `ids` is within NEAR. True when it is; false after LEGS legs.
 export async function seek(bot, ids, what, shouldStop = () => false) {
   const find = (maxDistance) => bot.findBlocks({ matching: ids, maxDistance, count: 256 }).find((p) => fromTheGround(bot, p));
+  let blocked = false; // the way down
   for (let leg = 0; !find(NEAR); leg++) {
     if (leg === LEGS || shouldStop()) return false;
-    const seen = find(FAR);
+    // In sight, or seen while exploring. A place where nothing is left is forgotten.
+    let seen = find(FAR);
+    const known = seen ? null : bot.finds?.get(what);
+    if (known && Math.hypot(known.x - bot.entity.position.x, known.z - bot.entity.position.z) < PLACE) bot.finds.forget(what);
+    else if (known) seen = new Vec3(known.x, known.y, known.z);
     const from = bot.entity.position;
+    if (seen && !blocked && Math.hypot(seen.x - from.x, seen.z - from.z) <= ABOVE) {
+      blocked = !(await digDown(bot, seen.y + 2, `the ${what}`, shouldStop));
+      if (!blocked) continue;
+    }
     // A far block: one leg towards it. Nothing in sight: keep the same heading, turn when blocked.
     const to = seen && !bot.seekBlocked ? legTowards(from, seen) : heading(bot, from);
     try {
-      if (seen && Math.hypot(seen.x - from.x, seen.z - from.z) <= ABOVE) {
-        const y = Math.max(seen.y, from.y - DOWN);
-        await travel(bot, new goals.GoalNear(seen.x, y, seen.z, 3), `the ${what} I know below`, LEG_MS);
-        continue;
-      }
       await walkTo(bot, to.x, to.z, seen ? `the ${what} I see far away` : `new places, looking for ${what}`);
       bot.seekBlocked = false;
     } catch (error) {
@@ -51,40 +59,73 @@ export async function seek(bot, ids, what, shouldStop = () => false) {
   return true;
 }
 
-// Exploring: the land around the base is cut into squares, visited from the nearest to the farthest.
+// Exploring: never for the walk, always to find where something it needs is. What it sees is kept, and
+// the harvests go straight there (seek). The land around the base is cut into squares: the next one is
+// near the base and near the bot, so that it goes round instead of crossing its base each time.
 const PLACE = 48;
-export function nextPlace(base, { reached = [], missed = [] } = {}) {
+export function nextPlace(base, { reached = [], missed = [] } = {}, from = base) {
   const seen = new Set(["0,0", ...reached, ...missed]);
+  const way = ({ x, z }) => 2 * Math.hypot(x, z) + Math.hypot(base.x + x * PLACE - from.x, base.z + z * PLACE - from.z) / PLACE;
   for (let ring = 1; ; ring++) {
     const around = [];
-    for (let x = -ring; x <= ring; x++)
-      for (let z = -ring; z <= ring; z++) if (Math.max(Math.abs(x), Math.abs(z)) === ring && !seen.has(`${x},${z}`)) around.push({ x, z });
-    around.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
-    if (around[0]) return { key: `${around[0].x},${around[0].z}`, x: base.x + around[0].x * PLACE, z: base.z + around[0].z * PLACE };
+    for (let x = -ring; x <= ring; x++) for (let z = -ring; z <= ring; z++) if (!seen.has(`${x},${z}`)) around.push({ x, z });
+    const [best] = around.sort((a, b) => way(a) - way(b));
+    if (best) return { key: `${best.x},${best.z}`, x: base.x + best.x * PLACE, z: base.z + best.z * PLACE };
   }
 }
 
-const WORTH_TELLING = ["coal_ore", "iron_ore", "copper_ore", "gold_ore", "diamond_ore", "log", "pumpkin", "melon", "sugar_cane", "bell"];
+// What is worth a trip, in the order the bot needs it.
+const WANTED = ["coal_ore", "iron_ore", "gold_ore", "lapis_ore", "diamond_ore"];
 const MISSES = 3; // places out of reach (sea, cliff) tried in one go
+const FIT = { health: 16, food: 12, damage: 4 };
 
-// Walks to the next place it does not know. `memory` keeps the places from one call to the next.
+// Why the bot should not leave yet, or null.
+export function notReady(bot) {
+  if (tooFarTonight(bot, { x: Infinity, z: 0 })) return NIGHT;
+  if (damageOf(bestWeapon(bot)?.name) < FIT.damage) return "I need a sword or an axe first";
+  if ((bot.health ?? 20) < FIT.health) return `I am hurt (health ${Math.round(bot.health)}/20)`;
+  if ((bot.food ?? 20) < FIT.food) return "I am hungry";
+  return null;
+}
+
+// Notes the nearest of each wanted block in sight. Returns the names seen for the first time.
+function noteFinds(bot, memory) {
+  const finds = { ...memory.get()?.finds };
+  const found = [];
+  for (const name of WANTED) {
+    const ids = variants(bot.registry.blocksByName, name).map((n) => bot.registry.blocksByName[n].id);
+    const [at] = bot.findBlocks({ matching: ids, maxDistance: FAR, count: 1 });
+    if (!at || finds[name]) continue;
+    finds[name] = { x: at.x, y: at.y, z: at.z };
+    found.push(name);
+  }
+  if (found.length) memory.set({ ...memory.get(), finds });
+  return found;
+}
+
 export async function explore(bot, memory, shouldStop = () => false) {
+  const wanted = () => WANTED.filter((name) => !memory.get()?.finds?.[name]);
+  noteFinds(bot, memory);
+  if (!wanted().length) return `I already know where to find ${WANTED.join(", ")}: no need to explore.`;
+  const reason = notReady(bot);
+  if (reason) return `I will explore later: ${reason}.`;
   const base = memory.get()?.origin ?? memory.get()?.explored?.base ?? bot.entity.position.floored();
+  const goal = wanted()[0];
   for (let miss = 0; miss < MISSES && !shouldStop(); miss++) {
     const known = memory.get()?.explored ?? { base: { x: base.x, y: base.y, z: base.z }, reached: [], missed: [] };
-    const place = nextPlace(base, known);
+    const place = nextPlace(base, known, bot.entity.position);
     const note = (list) => memory.set({ ...memory.get(), explored: { ...known, [list]: [...known[list], place.key] } });
     try {
-      await walkTo(bot, place.x, place.z, "a new place");
+      await walkTo(bot, place.x, place.z, `a new place, looking for ${goal}`);
     } catch (error) {
       if (error instanceof Alarmed) throw error;
       note("missed");
       continue;
     }
     note("reached");
-    const ids = (name) => variants(bot.registry.blocksByName, name).map((n) => bot.registry.blocksByName[n].id);
-    const seen = WORTH_TELLING.filter((name) => bot.findBlocks({ matching: ids(name), maxDistance: PLACE, count: 1 }).length);
-    return `Explored a new place at ${Math.round(place.x)} ${Math.round(place.z)} (${known.reached.length + 1} so far). I see: ${seen.join(", ") || "nothing special"}.`;
+    const found = noteFinds(bot, memory);
+    const news = found.length ? `I found ${found.join(", ")}` : `no ${goal} here`;
+    return `Explored a new place at ${Math.round(place.x)} ${Math.round(place.z)} (${known.reached.length + 1} so far), looking for ${goal}: ${news}.`;
   }
   throw new Error("The places around are out of reach (water, cliffs): I will try others next time.");
 }

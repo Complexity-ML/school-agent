@@ -8,10 +8,13 @@ import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
+import { climbs, reaches, tacticFor, towerHeight } from "./fight.js";
 import { hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
+import { center, digDown, soundBelow } from "./shaft.js";
 import { SMELTED, smelt } from "./smelt.js";
 import {
+  canGoOut,
   canLeanOn,
   collectDrops,
   craft,
@@ -27,6 +30,8 @@ import {
   outmatched,
   refuge,
   sensors,
+  sleep,
+  tooFarTonight,
   alarm,
   bestFood,
   Alarmed,
@@ -111,6 +116,7 @@ export const FINISH_TOOL = fn(
 );
 
 const RADIUS = 32;
+const DEEP = 8; // further down than this, it digs a shaft: the path would take too long to work out
 const MINE = 12; // deeper than this below where it started, the bot comes back up when it is done
 
 // options.onProgress({ done, total, block }) reports building progress;
@@ -197,10 +203,32 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
   }
 
   // Out of sight at a run: monsters are slower than a running bot. As far as it gets, no complaint.
-  const runFrom = (foe) =>
-    travel(bot, new goals.GoalInvert(new goals.GoalFollow(foe, SAFE_DISTANCE)), "somewhere safe", 10000, { watch: false }).catch(() => {});
+  // Round the water: swimming is slow, and nothing can be dug or placed there.
+  async function runFrom(foe) {
+    const { movements } = bot.pathfinder;
+    const usual = movements.liquidCost;
+    movements.liquidCost = 40;
+    try {
+      await travel(bot, new goals.GoalInvert(new goals.GoalFollow(foe, SAFE_DISTANCE)), "somewhere safe", 10000, { watch: false });
+    } catch {
+      // as far as it got
+    } finally {
+      movements.liquidCost = usual;
+    }
+  }
 
-  // Emergency shelter: the cells around those the bot stands in (feet and head), and a roof.
+  // Out of the water, on the nearest dry ground.
+  async function goAshore() {
+    const open = (p) => bot.blockAt(p)?.boundingBox === "empty" && !bot.blockAt(p).liquid;
+    const [shore] = bot
+      .findBlocks({ matching: (b) => b.boundingBox === "block", maxDistance: SHORE, count: 4000 })
+      .map((p) => p.offset(0, 1, 0))
+      .filter((p) => open(p) && open(p.offset(0, 1, 0)));
+    if (shore) await travel(bot, new goals.GoalBlock(shore.x, shore.y, shore.z), "the shore", 10000, { watch: false }).catch(() => {});
+  }
+
+  // Emergency shelter: the cells around those the bot stands in (feet and head), and a roof when
+  // a spider could climb in.
   function shelterCells() {
     const feet = bot.entity.position;
     const base = feet.floored();
@@ -219,7 +247,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const side = cell.offset(dx, 0, dz);
         if (!taken.has(key(side)) && !spots.some((s) => s.equals(side))) spots.push(side, side.offset(0, 1, 0));
       }
-      spots.push(cell.offset(0, 2, 0));
+      if (hostilesNear(bot, DANGER_DISTANCE).some(climbs)) spots.push(cell.offset(0, 2, 0));
     }
     return spots;
   }
@@ -241,6 +269,114 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       }
     }
     return open().length;
+  }
+
+  let runs = 0; // since it started hiding
+  let burrow = null; // the ground above the hole it hides in
+  const nextTactic = () =>
+    tacticFor(
+      hostilesNear(bot, DANGER_DISTANCE),
+      SHELTER_BLOCKS.reduce((n, b) => n + countItem(b), 0),
+    );
+
+  // The blocks it built with, last one first.
+  async function takeBack(placed) {
+    for (const pos of placed.splice(0).reverse()) {
+      const b = bot.blockAt(pos);
+      if (b?.boundingBox === "block") await digBlock(bot, b).catch(() => {});
+    }
+    const top = burrow;
+    burrow = null;
+    if (top) await climbTo(bot, top.y).catch(() => {});
+  }
+
+  const onPillar = (placed) => placed.some((p) => p.equals(bot.entity.position.floored().offset(0, -1, 0)));
+
+  // One moment of the fight away from home: builds what these monsters call for. True while they are near.
+  async function holdOut(placed) {
+    const foes = hostilesNear(bot, DANGER_DISTANCE);
+    const up = onPillar(placed);
+    if (up && foes.some((f) => reaches(bot, f))) return true; // on its pillar: the reflexes strike
+    const tactic = nextTactic();
+    if (tactic === "hut" && burrow) return foes.length > 0; // closed in: nothing gets there
+    if (bot.entity.isInWater && (tactic === "hut" || tactic === "tower")) await goAshore();
+    // Distance first: what is close would fall into the hole with it, or stand where a wall goes.
+    if (tactic === "hut" && !placed.length && foes[0]?.position.distanceTo(bot.entity.position) < ROOM_TO_BUILD && runs++ < MAX_RUNS) {
+      await runFrom(foes[0]);
+      return true;
+    }
+    if (up && tactic === "hut") await takeBack(placed); // walls need the ground to lean on
+    if (tactic === "hut" && (await digIn(placed))) return true;
+    if (tactic === "run") await runFrom(foes[0]);
+    else if (tactic === "tower" && !up) await climbPillar(placed);
+    if (tactic === "hut" || (tactic === "tower" && !placed.length)) await closeGaps(placed);
+    return foes.length > 0;
+  }
+
+  // Three blocks down and one overhead: closed much sooner than walls, one block instead of eight.
+  // False when the ground is too hard or hollow: walls then.
+  async function digIn(placed) {
+    const top = bot.entity.position.floored();
+    const below = [1, 2, 3].map((d) => bot.blockAt(top.offset(0, -d, 0)));
+    if (below.some((b) => b?.boundingBox !== "block" || !b.diggable) || !soundBelow((p) => bot.blockAt(p), top)) return false;
+    await equipFor(bot, below[0]);
+    if (below.reduce((ms, b) => ms + bot.digTime(b), 0) > DIG_IN_MS) return false;
+    bot.placing = true; // both hands on the hole: a blow would only slow it down
+    try {
+      await center(bot, top);
+      for (let d = 1; d <= 3; d++) {
+        const feet = top.offset(0, 1 - d, 0);
+        if (!soundBelow((p) => bot.blockAt(p), feet)) return false;
+        // Too late to hide: what stands at the edge would come down too. Up again, sword in hand.
+        if (hostilesNear(bot, EDGE).length) return false;
+        await digBlock(bot, bot.blockAt(feet.offset(0, -1, 0)));
+        for (let i = 0; i < 20 && bot.entity.position.y > feet.y - 0.9; i++) await sleep(50);
+      }
+      const lid = top.offset(0, -1, 0);
+      await placeAt(
+        bot,
+        lid,
+        SHELTER_BLOCKS.find((b) => countItem(b)),
+        false,
+      );
+      placed.push(lid);
+      burrow = top;
+      return true;
+    } catch {
+      return false; // pushed aside: walls, or another try at the next pass
+    } finally {
+      bot.placing = false;
+    }
+  }
+
+  // A pillar under its feet: from up there it hits the zombies and they cannot reach it.
+  async function climbPillar(placed) {
+    const base = bot.entity.position.floored();
+    await center(bot, base);
+    for (let left = towerHeight((p) => bot.blockAt(p), base); left > 0; left--) {
+      const under = bot.entity.position.floored();
+      const block = bot.inventory.items().find((i) => SHELTER_BLOCKS.some((b) => isA(i.name, b)));
+      if (!block) break;
+      bot.placing = true; // the hand is taken: no sword until the block is down
+      try {
+        const plant = bot.blockAt(under);
+        if (plant?.name !== "air" && plant?.diggable) await digBlock(bot, plant); // grass in the way
+        await bot.equip(block, "hand");
+        await bot.look(bot.entity.yaw, -Math.PI / 2, true);
+        bot.setControlState("jump", true);
+        for (let i = 0; i < 30 && bot.entity.position.y < under.y + 1.05; i++) await sleep(20);
+        await bot.placeBlock(bot.blockAt(under.offset(0, -1, 0)), new Vec3(0, 1, 0));
+        placed.push(under);
+      } catch (error) {
+        // pushed aside by a blow: the next pass tries again
+        bot.emit("pillarFailed", error);
+        break;
+      } finally {
+        bot.setControlState("jump", false);
+        bot.placing = false;
+      }
+      for (let i = 0; i < 20 && !bot.entity.onGround; i++) await sleep(50);
+    }
   }
 
   // A wooden door in the doorway: crafted if needed, placed from outside so that it opens inwards.
@@ -332,6 +468,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const problem = await equipFor(bot, target);
         if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
         try {
+          if (bot.entity.position.y - spot.y > DEEP) await digDown(bot, spot.y + 2, `the ${block}`, shouldStop);
           await travel(
             bot,
             new GoalBreak(target.position, bot.world),
@@ -427,11 +564,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       if (!sensors(bot).danger) return "No monster here is stronger than me: I keep working and defend myself.";
       const started = Date.now();
       const placed = [];
-      const house = refuge(bot);
-      // A creeper would blow the shelter up with the bot in it; without blocks there is no shelter: run.
-      const blocks = SHELTER_BLOCKS.reduce((n, b) => n + countItem(b), 0);
-      const foe = hostilesNear(bot, DANGER_DISTANCE)[0];
-      if (!house && foe && (blocks < HUT_BLOCKS || foe.name === "creeper")) await runFrom(foe);
+      runs = 0;
+      // Zombies alone are fought where they are, from a pillar: running home would only lose time.
+      const { origin } = refuge(bot) ?? {};
+      const close = origin && Math.hypot(bot.entity.position.x - origin.x, bot.entity.position.z - origin.z) < CLOSE_TO_HOME;
+      const house = close || nextTactic() !== "tower" ? refuge(bot) : null;
       if (house) {
         const door = new Vec3(house.origin.x + Math.floor(house.width / 2), house.origin.y, house.origin.z);
         const inside = door.offset(0, 0, Math.floor(house.depth / 2));
@@ -440,22 +577,20 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       }
       // It leaves healed, not just when the monsters are out of sight, as long as staying does heal it.
       const heals = () => bot.food >= 18 || Boolean(bestFood(bot));
-      const recovering = () => sensors(bot).danger || (sensors(bot).health < RECOVERED && (heals() || sensors(bot).enemyDistance < DANGER_DISTANCE));
+      const besieged = () => onPillar(placed) && hostilesNear(bot, ROOM_TO_BUILD).length > 0; // it wins from up there
+      const recovering = () => besieged() || !canGoOut(bot) || (sensors(bot).health < RECOVERED && (heals() || sensors(bot).enemyDistance < DANGER_DISTANCE));
       while (recovering() && Date.now() - started < SHELTER_MAX_MS && !shouldStop()) {
-        const gaps = house ? 0 : await closeGaps(placed);
-        await new Promise((r) => setTimeout(r, gaps ? 500 : 2000));
+        const fighting = !house && (await holdOut(placed));
+        await sleep(fighting ? 500 : 2000);
       }
-      for (const pos of placed) {
-        const b = bot.blockAt(pos);
-        if (b?.boundingBox === "block") await digBlock(bot, b).catch(() => {});
-      }
-      const where = house ? "in my house" : "in an emergency shelter";
+      const where = house ? "in my house" : burrow ? "in a hole" : placed.length ? "on my blocks" : "at a distance";
+      await takeBack(placed);
       return `Sheltered ${where} for ${Math.round((Date.now() - started) / 1000)} s, health ${sensors(bot).health}/20: back to work.`;
     },
 
     // The bot's own house, always at the same place: each call places what the materials allow
     // and the next call carries on, so the house grows as the bot gathers.
-    async build_home({ width = 5, depth = 5, height = 2, material = "planks" }) {
+    async build_home({ width = 5, depth = 5, height = 3, material = "planks" }) {
       material = String(material)
         .toLowerCase()
         .replace(/^minecraft:/, "");
@@ -600,10 +735,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     tools[name] = async (args) => {
       await surface(bot);
       // Never starts a job under the blows of stronger monsters: safe first.
+      if (name !== "take_shelter" && tooFarTonight(bot)) await goHome().catch(() => {});
       const hid = name !== "take_shelter" && outmatched(bot) ? `${await hide()} ` : "";
       const result = await work(args);
       return hid && typeof result === "string" ? hid + result : result;
     };
+  }
+
+  // At nightfall, far away: back to the house first, and the work goes on around it.
+  async function goHome() {
+    const { x, y, z } = bot.home().origin;
+    await travel(bot, new goals.GoalNear(x, y, z, 8), "my house for the night", 90000);
   }
 
   // The house is full: it grows until `count` of the item fit.
@@ -670,8 +812,13 @@ const STRONG = "cobblestone";
 const STONE_RESERVE = 8;
 const SHELTER_MAX_MS = 2 * 60 * 1000;
 const RECOVERED = 18; // health at which the bot leaves its shelter
-const HUT_BLOCKS = 6;
 const SAFE_DISTANCE = 20;
+const CLOSE_TO_HOME = 24;
+const DIG_IN_MS = 4000;
+const ROOM_TO_BUILD = 7;
+const MAX_RUNS = 2;
+const SHORE = 16;
+const EDGE = 3;
 const SHELTER_BLOCKS = ["dirt", "cobblestone", "planks"];
 
 const FACES = [
@@ -705,13 +852,15 @@ async function placeAt(bot, pos, name, creative) {
   } else if (bot.entity.position.floored().distanceTo(pos) > 4) {
     await travel(bot, new goals.GoalNear(pos.x, pos.y, pos.z, 3), "the build spot", 15000);
   }
-  await bot.equip(item, "hand");
-  for (const [dx, dy, dz] of FACES) {
-    const neighbour = bot.blockAt(pos.offset(dx, dy, dz));
-    if (canLeanOn(neighbour)) {
-      await bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz });
-      return;
+  bot.placing = true; // the hand is taken: no sword until the block is down
+  try {
+    await bot.equip(item, "hand");
+    for (const [dx, dy, dz] of FACES) {
+      const neighbour = bot.blockAt(pos.offset(dx, dy, dz));
+      if (canLeanOn(neighbour)) return await bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz });
     }
+  } finally {
+    bot.placing = false;
   }
   throw new Error("nothing to lean on");
 }

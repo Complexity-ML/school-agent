@@ -3,6 +3,7 @@
 const HEAD = 1.6; // eyes above the feet
 const SEARCH = 4000; // cells explored to find air
 const LUNGS_FULL = 16; // out of 20: enough air to swim on
+const LAST_BREATHS = 9; // from here on, air comes before any work
 const LIMIT_MS = 25000;
 
 const isWater = (block) => block?.name === "water" || block?.name === "bubble_column" || block?.name === "seagrass" || block?.name === "kelp_plant";
@@ -72,12 +73,20 @@ async function swimUp(bot) {
   }
 }
 
+// Must the bot leave what it is doing to breathe? Digging under water takes up to 25 times longer: a
+// single block was enough to drown it.
+export const mustBreathe = (bot) => headUnderWater(bot) && (bot.oxygenLevel ?? 20) <= LAST_BREATHS;
+
 // Between two moves: comes up when the head goes under, and treads water instead of sinking.
 export function startBreathing(bot) {
   let floating = false;
   const timer = setInterval(() => {
     if (!bot.entity || bot.surfacing) return;
-    const still = !bot.pathfinder?.goal;
+    if (mustBreathe(bot)) {
+      if (bot.targetDigBlock) bot.stopDigging();
+      return void surface(bot).catch(() => {});
+    }
+    const still = !bot.pathfinder?.goal && !bot.targetDigBlock;
     if (still && headUnderWater(bot)) return void surface(bot).catch(() => {});
     const float = Boolean(still && bot.entity.isInWater);
     if (float || floating) bot.setControlState("jump", float);

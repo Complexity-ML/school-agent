@@ -84,6 +84,11 @@ function connect() {
       const h = homes.get();
       return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth, height: h.built.height } : null;
     };
+    // Where it saw what it needs while exploring.
+    bot.finds = {
+      get: (name) => homes.get()?.finds?.[name],
+      forget: (name) => homes.set({ ...homes.get(), finds: { ...homes.get()?.finds, [name]: undefined } }),
+    };
     fixOreSpeeds(bot.registry);
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
