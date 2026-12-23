@@ -15,6 +15,20 @@
   .msg.you { align-self: flex-end; background: rgba(47, 107, 79, .85); }
   .msg.tool { font: 12px/1.35 ui-monospace, Menlo, monospace; color: #cfd6d1; }
   .msg.error { background: rgba(140, 35, 35, .85); }
+  .msg.think { font-style: italic; color: #dfe7e2; }
+  .msg.step { font: 12.5px/1.4 ui-monospace, Menlo, monospace; border-left: 3px solid #2f9e64; }
+  .msg.done { background: rgba(47, 107, 79, .9); font-weight: 600; }
+  #feed { max-height: calc(100% - 130px); overflow: hidden; justify-content: flex-end; }
+  .mode { display: flex; background: rgba(255,255,255,.1); border-radius: 10px; padding: 3px; }
+  .mode button { background: transparent; padding: 8px 12px; color: rgba(255,255,255,.7); }
+  .mode button.on { background: rgba(255,255,255,.18); color: #fff; }
+  #stop { display: none; background: #b3402f; }
+  body.running #stop { display: block; }
+  body.running #send { display: none; }
+  #status { display: none; position: fixed; top: 20px; right: 20px; padding: 8px 12px; font-size: 13px; }
+  body.running #status { display: block; }
+  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2f9e64; margin-right: 8px; animation: pulse 1s infinite alternate; }
+  @keyframes pulse { to { opacity: .3; } }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } }
   #bar { position: fixed; left: 20px; right: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; }
   #bar img { width: 36px; height: 36px; }
@@ -32,10 +46,13 @@
 <iframe id="camera" title="Bot camera"></iframe>
 <div id="approval" class="glass"><p id="approval-text"></p><button id="yes">Approve</button><button id="no" class="no">Refuse</button></div>
 <div id="feed"></div>
+<div id="status" class="glass">Agent working…</div>
 <form id="bar" class="glass">
   <img src="logo.svg" alt=""><b>School Agent</b>
+  <div class="mode"><button type="button" data-mode="ask" class="on">Ask</button><button type="button" data-mode="auto">Autonomous</button></div>
   <input id="text" autocomplete="off" placeholder="Tell the bot what to do…" autofocus>
-  <button>Send</button>
+  <button id="send">Send</button>
+  <button type="button" id="stop">Stop</button>
 </form>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -43,7 +60,16 @@
     $("camera").src = `${location.protocol}//${location.hostname}:${viewerPort}`;
   });
 
-  const MAX = 6;
+  const MAX = 12;
+  let mode = "ask";
+  const placeholders = { ask: "Tell the bot what to do…", auto: "Give the bot a goal, e.g. build a small shelter…" };
+  document.querySelectorAll(".mode button").forEach((b) => (b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll(".mode button").forEach((x) => x.classList.toggle("on", x === b));
+    $("text").placeholder = placeholders[mode];
+    $("text").focus();
+  }));
+  $("stop").onclick = () => fetch("/api/stop", { method: "POST" });
   const add = (type, text) => {
     const div = document.createElement("div");
     div.className = `msg glass ${type}`;
@@ -56,7 +82,8 @@
     const ev = JSON.parse(e.data);
     if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
     if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
-    add(ev.type, ev.who && ev.type !== "bot" ? `${ev.who}: ${ev.text}` : ev.text);
+    if (ev.type === "status") { document.body.classList.toggle("running", ev.running); $("status").textContent = ev.autonomous ? "Autonomous mode: working on the goal…" : "Agent working…"; return; }
+    add(ev.type, ev.who && ev.type === "you" ? `${ev.who}: ${ev.text}` : ev.text);
   };
 
   const answer = (ok) => fetch("/api/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ok }) });
@@ -68,7 +95,7 @@
     const text = $("text").value.trim();
     if (!text) return;
     $("text").value = "";
-    fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode }) });
   };
 </script>
 </body>

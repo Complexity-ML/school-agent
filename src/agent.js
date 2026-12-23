@@ -1,11 +1,16 @@
-// The agent loop: one chat request in, a few tool calls on Token Factory, one answer out.
-import { TOOL_DEFINITIONS } from "./tools.js";
+// The agent loop: a request or a goal in, a chain of tool calls on Token Factory, an answer out.
+import { FINISH_TOOL, TOOL_DEFINITIONS } from "./tools.js";
 
 export const SYSTEM_PROMPT = `You are School Agent, a friendly helper inside a Minecraft world used in a classroom.
 Students give you orders in plain language. Use the tools to act, then answer in one or two short sentences.
 Always look around before acting if you are unsure where things are.
 Breaking or placing blocks needs the teacher's approval: the system handles that, just call the tool.
 Never pretend you did something a tool did not confirm. Answer in the student's language.`;
+
+export const AUTONOMOUS_PROMPT = `You are now in autonomous mode: you are given a goal, not a single order.
+Work towards it step by step without waiting for the user. Before each action, say in one short sentence
+what you are about to do and why. After acting, check the result (look_around, inventory) before moving on.
+If a step fails, try another way. When the goal is reached, or cannot be reached, call finish with a short summary.`;
 
 export class Agent {
   constructor({ client, model, executors, gate, maxSteps = 6, log = () => {} }) {
@@ -17,41 +22,48 @@ export class Agent {
     this.log = log;
   }
 
-  async handle(requester, text, { ask = () => {} } = {}) {
+  // options: ask(question) for approvals, onStep(event) to show progress,
+  // autonomous (goal mode), maxSteps, signal (AbortSignal to stop).
+  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal } = {}) {
+    const limit = maxSteps ?? (autonomous ? 30 : this.maxSteps);
     const messages = [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: `${requester}: ${text}` },
+      { role: "system", content: autonomous ? `${SYSTEM_PROMPT}\n\n${AUTONOMOUS_PROMPT}` : SYSTEM_PROMPT },
+      { role: "user", content: autonomous ? `${requester} gives you this goal: ${text}` : `${requester}: ${text}` },
     ];
-    for (let step = 0; step < this.maxSteps; step++) {
-      const response = await this.client.chat.completions.create({
-        model: this.model,
-        messages,
-        tools: TOOL_DEFINITIONS,
-        tool_choice: "auto",
-        temperature: 0.2,
-      });
+    const tools = autonomous ? [...TOOL_DEFINITIONS, FINISH_TOOL] : TOOL_DEFINITIONS;
+    let step = 0;
+    while (step < limit) {
+      if (signal?.aborted) return "Stopped by the teacher.";
+      const response = await this.client.chat.completions.create(
+        { model: this.model, messages, tools, tool_choice: "auto", temperature: 0.2 },
+        signal ? { signal } : undefined,
+      );
       const message = response.choices[0].message;
       messages.push(message);
-      if (!message.tool_calls?.length) return message.content?.trim() || "Done.";
+      const thought = message.content?.trim();
+      if (!message.tool_calls?.length) return thought || "Done.";
+      if (thought) onStep({ kind: "think", text: thought });
       for (const call of message.tool_calls) {
+        if (signal?.aborted) return "Stopped by the teacher.";
+        step++;
+        if (call.function.name === FINISH_TOOL.function.name) {
+          return parseArgs(call)?.summary || "Goal finished.";
+        }
         const result = await this.run(call, requester, ask);
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
+        onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
       }
     }
-    return "I stopped after too many steps. Can you split the request?";
+    return autonomous ? `I stopped after ${limit} steps without finishing the goal.` : "I stopped after too many steps. Can you split the request?";
   }
 
   async run(call, requester, ask) {
     const name = call.function.name;
     const execute = this.executors[name];
     if (!execute) return `Unknown tool ${name}.`;
-    let args;
-    try {
-      args = JSON.parse(call.function.arguments || "{}");
-    } catch {
-      return "The arguments were not valid JSON.";
-    }
+    const args = parseArgs(call);
+    if (!args) return "The arguments were not valid JSON.";
     if (this.gate?.needsApproval(name, requester)) {
       const what = `${requester} wants me to ${name.replace("_", " ")} ${JSON.stringify(args)}`;
       ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`);
@@ -62,5 +74,13 @@ export class Agent {
     } catch (error) {
       return `Failed: ${error.message}`;
     }
+  }
+}
+
+function parseArgs(call) {
+  try {
+    return JSON.parse(call.function.arguments || "{}");
+  } catch {
+    return null;
   }
 }

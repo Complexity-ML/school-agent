@@ -2,7 +2,7 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 
-export function startPanel({ port, viewerPort, onCommand, gate }) {
+export function startPanel({ port, viewerPort, onCommand, onStop, gate }) {
   const app = express();
   const clients = new Set();
   const history = [];
@@ -32,8 +32,10 @@ export function startPanel({ port, viewerPort, onCommand, gate }) {
     const text = String(req.body?.text ?? "").trim();
     if (!text) return res.status(400).json({ error: "empty command" });
     res.json({ ok: true });
-    onCommand(text);
+    onCommand(text, req.body?.mode === "auto" ? "auto" : "ask");
   });
+
+  app.post("/api/stop", (_req, res) => res.json({ stopped: onStop() }));
 
   app.post("/api/approve", (req, res) => {
     const ok = Boolean(req.body?.ok);

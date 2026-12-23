@@ -36,6 +36,14 @@ export const TOOL_DEFINITIONS = [
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
 
+// Only offered in autonomous mode: the model calls it to end the chain.
+export const FINISH_TOOL = fn(
+  "finish",
+  "End the autonomous run: the goal is reached or cannot be reached.",
+  { summary: { type: "string", description: "One or two sentences on what was done." } },
+  ["summary"],
+);
+
 const RADIUS = 32;
 
 export function makeExecutors(bot) {

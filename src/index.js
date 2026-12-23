@@ -32,14 +32,28 @@ const prefix = (env.CALL_PREFIX ?? "agent").toLowerCase();
 const viewerPort = Number(env.VIEWER_PORT ?? 3007);
 const panelPort = Number(env.PANEL_PORT ?? 3000);
 let agent = null;
-let busy = false;
+let running = null; // AbortController of the request in progress
 
-const panel = startPanel({ port: panelPort, viewerPort, gate, onCommand: (text) => handle(teacher, text, "panel") });
+const panel = startPanel({
+  port: panelPort,
+  viewerPort,
+  gate,
+  onCommand: (text, mode) => handle(teacher, text, "panel", mode),
+  onStop: () => {
+    if (!running) return false;
+    running.abort();
+    gate.answer(false);
+    bot.pathfinder?.setGoal(null);
+    bot.stopDigging?.();
+    return true;
+  },
+});
 console.log(`School Agent panel: http://localhost:${panelPort}`);
 
-// One request from the game chat or the panel. Answers go to both.
-async function handle(requester, text, source) {
-  panel.emit({ type: "you", who: requester, text });
+// One request (or, in "auto" mode, one goal) from the game chat or the panel. Answers go to both.
+async function handle(requester, text, source, mode = "ask") {
+  const autonomous = mode === "auto";
+  panel.emit({ type: "you", who: requester, text: autonomous ? `Goal: ${text}` : text });
   const reply = (message, type = "bot") => {
     panel.emit({ type, who: "SchoolAgent", text: message });
     if (bot.entity) bot.chat(message.slice(0, 250));
@@ -57,15 +71,24 @@ async function handle(requester, text, source) {
     return reply(result);
   }
   if (!client) return reply("No Nebius key yet: use !commands, e.g. !look_around.", "error");
-  if (busy) return reply("One moment, I'm still on the last request.");
-  busy = true;
+  if (running) return reply("One moment, I'm still on the last request.");
+  running = new AbortController();
+  panel.emit({ type: "status", running: true, autonomous });
+  const onStep = (event) => {
+    if (event.kind === "think") panel.emit({ type: "think", text: event.text });
+    else panel.emit({ type: "step", text: `Step ${event.step} · ${event.name} ${event.args === "{}" ? "" : event.args}\n→ ${event.result}` });
+  };
   try {
-    reply(await agent.handle(requester, text, { ask }));
+    reply(await agent.handle(requester, text, { ask, onStep, autonomous, signal: running.signal }), autonomous ? "done" : "bot");
   } catch (error) {
-    console.error(error);
-    reply("Sorry, I couldn't reach my model.", "error");
+    if (running.signal.aborted) reply("Stopped by the teacher.", "error");
+    else {
+      console.error(error);
+      reply("Sorry, I couldn't reach my model.", "error");
+    }
   } finally {
-    busy = false;
+    running = null;
+    panel.emit({ type: "status", running: false });
     panel.emit({ type: "approval-done" });
   }
 }
@@ -78,10 +101,7 @@ bot.once("spawn", () => {
     model: env.NEBIUS_MODEL ?? "meta-llama/Meta-Llama-3.1-8B-Instruct-fast",
     executors: makeExecutors(bot),
     gate,
-    log: (line) => {
-      console.log(`  ${line}`);
-      panel.emit({ type: "tool", text: line });
-    },
+    log: (line) => console.log(`  ${line}`),
   });
   console.log(`Connected as ${bot.username}.`);
   bot.chat(`Hi! Start a message with "${prefix}" and tell me what to do.`);
@@ -91,7 +111,9 @@ bot.once("spawn", () => {
     if (gate.handleChat(username, text)) return panel.emit({ type: "approval-done" });
     if (text.startsWith("!")) return handle(username, text, "chat");
     const match = text.match(new RegExp(`^${prefix}[,:]?\\s+(.+)`, "i"));
-    if (match) handle(username, match[1], "chat");
+    if (!match) return;
+    const goal = match[1].match(/^goal[,:]?\s+(.+)/i); // "agent goal: build a shelter" starts autonomous mode
+    handle(username, goal ? goal[1] : match[1], "chat", goal ? "auto" : "ask");
   });
 });
 

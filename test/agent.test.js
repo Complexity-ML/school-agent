@@ -94,3 +94,38 @@ test("unknown tools and bad arguments do not crash the loop", async () => {
   assert.equal(await agent.handle("Alice", "fly"), "I can't fly.");
   assert.match(client.calls[1].at(-1).content, /Unknown tool/);
 });
+
+test("autonomous mode chains steps and ends with finish", async () => {
+  const client = scriptedClient([
+    { ...toolCall("1", "look_around", {}), content: "First I look for trees." },
+    toolCall("2", "dig_block", { block: "oak_log", count: 2 }),
+    toolCall("3", "finish", { summary: "I collected 2 oak logs." }),
+  ]);
+  const steps = [];
+  const agent = new Agent({
+    client,
+    model: "m",
+    executors: { look_around: () => "Trees nearby.", dig_block: () => "Broke 2 oak_log." },
+  });
+  const result = await agent.handle("Teacher", "collect wood", { autonomous: true, onStep: (e) => steps.push(e) });
+  assert.equal(result, "I collected 2 oak logs.");
+  assert.deepEqual(steps.map((s) => s.kind + ":" + (s.name ?? s.text)), [
+    "think:First I look for trees.",
+    "tool:look_around",
+    "tool:dig_block",
+  ]);
+  assert.ok(client.calls[0][0].content.includes("autonomous mode"));
+});
+
+test("autonomous mode stops when aborted", async () => {
+  const controller = new AbortController();
+  const client = scriptedClient([toolCall("1", "look_around", {}), toolCall("2", "look_around", {})]);
+  const agent = new Agent({
+    client,
+    model: "m",
+    executors: { look_around: () => (controller.abort(), "ok") },
+  });
+  const result = await agent.handle("Teacher", "explore", { autonomous: true, signal: controller.signal });
+  assert.equal(result, "Stopped by the teacher.");
+  assert.equal(client.calls.length, 1);
+});
