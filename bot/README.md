@@ -79,7 +79,6 @@ at the top of the panel: click Approve or type `yes`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `NEBIUS_API_KEY` | (required) | Token Factory API key |
-| `NEBIUS_MODEL` | `meta-llama/Meta-Llama-3.1-8B-Instruct-fast` | Any Token Factory model with function calling |
 | `MC_HOST`, `MC_PORT` | `localhost`, `25565` | Minecraft server |
 | `MC_USERNAME`, `MC_AUTH` | `SchoolAgent`, `offline` | Bot account (`microsoft` for online servers) |
 | `TEACHER` | `Teacher` | Name of the teacher (panel, and player who may approve in the game chat) |

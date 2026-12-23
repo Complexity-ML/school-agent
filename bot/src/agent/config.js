@@ -9,6 +9,7 @@ export const ALL_TOOLS = TOOL_DEFINITIONS.map((t) => t.function.name);
 // Open models listed in the Nebius Token Factory docs. To check against the live
 // model list (GET /v1/models) once a key is available.
 export const MODELS = [
+  "nvidia/Nemotron-3.5-Super-VL",
   "meta-llama/Meta-Llama-3.1-8B-Instruct-fast",
   "Qwen/Qwen3-30B-A3B-Instruct-2507",
   "Qwen/Qwen3-235B-A22B-Instruct-2507",

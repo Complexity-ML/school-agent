@@ -4,8 +4,8 @@
 canvas, then hand some of those cards to an AI agent as tools and watch what it decides to do.
 
 - **Cards**: look around, mine, craft, build a house, take shelter, conditions, schedules. No model, fully predictable.
-- **Agent card**: a goal in plain language. An open model on [Nebius Token Factory](https://tokenfactory.nebius.com)
-  chooses, step by step, among the cards wired to its *Tools* port, and nothing else.
+- **Agent card**: a goal in plain language. An open model on [Nebius Token Factory](https://tokenfactory.nebius.com),
+  by default NVIDIA Nemotron 3.5 Super VL (`nvidia/Nemotron-3.5-Super-VL`), chooses, step by step, among the cards wired to its *Tools* port, and nothing else.
 - **Sensors**: every card sees the bot's health, hunger, night and nearby monsters. An attack interrupts the current action.
 - **Live camera**: the bot is visible in the browser, with its path, its target and nearby enemies.
 

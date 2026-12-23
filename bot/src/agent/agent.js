@@ -17,8 +17,9 @@ export const PLAN_PROMPT = `You are in plan mode: your tool calls are not run no
 student reads and runs later. Call the tools in the order they should run, with exact arguments, then
 answer in one short sentence describing the program.`;
 export const PLANNED = "Planned: this becomes a card, it has not run yet.";
-// The answer is one or two sentences and tool calls are short: a cap keeps a confused model cheap.
-export const MAX_ANSWER_TOKENS = 400;
+// Answers and tool calls are short, but a reasoning model (Nemotron) thinks first, on the same
+// allowance: enough room to think, and still a cap so that a confused model stays cheap.
+export const MAX_ANSWER_TOKENS = 2000;
 // The bot has one body: tools that move it or change the world take turns, so two runs
 // (a cycle and a build, say) never fight over it. Reading and stopping never wait.
 const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop"]);
@@ -90,9 +91,10 @@ export class Agent {
         used += usage.total_tokens ?? (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0);
         onStep({ kind: "usage", tokens: used, budget });
       }
-      const message = response.choices[0].message;
+      const { message, finish_reason } = response.choices[0];
       messages.push(message);
       const thought = message.content?.trim();
+      if (finish_reason === "length") return "I stopped: my model ran out of room before it could decide.";
       if (!message.tool_calls?.length) return thought || "Done.";
       if (used >= budget) return `I stopped: my token budget (${budget}) is used up.`;
       if (thought) onStep({ kind: "think", text: thought });

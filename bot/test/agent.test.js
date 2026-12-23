@@ -257,3 +257,9 @@ test("the action limit holds even when the model asks for several actions at onc
   assert.match(await agent.handle("Alice", "look", { autonomous: true, maxSteps: 2 }), /stopped after 2 steps/);
   assert.equal(looks, 2);
 });
+
+test("a model cut off while thinking is not reported as done", async () => {
+  const client = { chat: { completions: { create: async () => ({ choices: [{ message: { role: "assistant", content: "" }, finish_reason: "length" }] }) } } };
+  const agent = new Agent({ client, model: "m", executors: {} });
+  assert.match(await agent.handle("Alice", "wood", { autonomous: true }), /^I stopped: my model ran out of room/);
+});
