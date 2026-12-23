@@ -194,7 +194,7 @@ pub fn objectives() -> Vec<Objective> {
                 .needing("input.home.width >= 3"),
         objective(DECOR, "home_chest", "Coffres : 1", "Le bot fabrique un coffre (8 planches) et le pose dans sa maison finie.", "input.home.chest < 1",
             vec![("mc_decorate_home", json!({ "item": "chest", "count": 1 }))])
-                .needing("input.home.width >= 3"),
+                .needing("input.home.width >= 3 and input.inventory.planks >= 8"),
         objective(DECOR, "home_furnace", "Four dans la maison : 1", "Le bot pose un four (8 pierres taillées) dans sa maison finie.", "input.home.furnace < 1",
             vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))])
                 .needing("input.home.width >= 3"),

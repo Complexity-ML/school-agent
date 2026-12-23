@@ -2,6 +2,7 @@
 // and the self-defence reflex. Messages are written for students: when something is
 // impossible the bot says why ("I need a pickaxe to mine stone").
 import { headUnderWater } from "./breath.js";
+import { ontoLedge } from "./climb.js";
 import { reaches, recoverMs } from "./fight.js";
 import pathfinderPkg from "mineflayer-pathfinder";
 import { digsLeft } from "./gallery.js";
@@ -469,7 +470,8 @@ async function travelOnce(bot, goal, what, timeoutMs, watch) {
     if (!(error instanceof PushedBack)) throw error;
     bot.lastTrip = { ...bot.lastTrip, retried: true };
     await worldReady(bot);
-    await clearAhead(bot);
+    if (bot.entity?.isInWater) await ontoLedge(bot, undefined, bot.lastTrip.target);
+    else await clearAhead(bot);
     // Careful retry: no diagonal moves (no corner cutting) and no sprint (no overshoot).
     const normal = bot.pathfinder.movements;
     const careful = Object.assign(Object.create(Object.getPrototypeOf(normal)), normal, { allowSprinting: false });
@@ -511,6 +513,9 @@ export async function clearAhead(bot) {
 }
 
 const CLEARED = 3; // blocks broken in the way, per trip
+const AFLOAT_MS = 5000;
+// How far it went, up and down aside: bobbing against a shore looked like a walk, and it stayed there for ever.
+export const across = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const STUCK_MS = 6000; // working out a long way can take 5 s without a step
 function trip(bot, goal, what, timeoutMs, watch = true) {
   return new Promise((resolve, reject) => {
@@ -525,9 +530,15 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
     let movedAt = Date.now();
     let cleared = 0;
     let clearing = false;
+    let shore = null; // where it was last seen going forward
+    let shoreAt = Date.now();
     const giveUp = () => end(new Error(`I got stuck on the way to ${what}${path ? ` (last path: ${path})` : ""}.`));
     const stuck = setInterval(() => {
       const here = bot.entity?.position;
+      if (!here || !shore || !bot.entity.isInWater || bot.surfacing || bot.targetDigBlock || across(here, shore) > 1) {
+        shore = here?.clone();
+        shoreAt = Date.now();
+      } else if (Date.now() - shoreAt > AFLOAT_MS) return end(new PushedBack(`I am afloat and cannot get out of the water on the way to ${what}.`));
       if (!here || !last || clearing || bot.targetDigBlock || here.distanceTo(last) > 0.3) {
         last = here?.clone();
         movedAt = Date.now();
@@ -735,6 +746,17 @@ export function closeStrayWindows(bot) {
 // Places a block from the inventory on a free spot next to the bot (ground, hill, tree top...).
 // Returns the placed block, or null when no spot within reach is free.
 export async function placeNearby(bot, item) {
+  // One hand for both: without this a bite and a crafting table kept taking it from each other.
+  await bot.meal?.catch(() => {});
+  bot.placing = true;
+  try {
+    return await placeOnFreeSpot(bot, item);
+  } finally {
+    bot.placing = false;
+  }
+}
+
+async function placeOnFreeSpot(bot, item) {
   const feet = bot.entity.position.floored();
   const head = feet.offset(0, 1, 0);
   const free = (block) => block && !block.name.includes("water") && !block.name.includes("lava") && (block.boundingBox === "empty" || block.name === "snow");
@@ -828,14 +850,21 @@ export async function eat(bot) {
   const held = bot.heldItem;
   // One hand for both: no bite in the middle of a dig, no dig in the middle of a bite (digBlock).
   for (let i = 0; i < 100 && (bot.targetDigBlock || bot.placing); i++) await sleep(50);
+  if (bot.placing) throw new Error("My hand is busy: I will eat in a moment.");
+  const left = () => bot.inventory.items().reduce((n, i) => n + (i.name === food.name ? (i.count ?? 1) : 0), 0);
+  const before = [left(), bot.food];
   bot.meal = bot.equip(food, "hand").then(() => bot.consume());
+  let eaten;
   try {
     await bot.meal;
+    // Only what is really gone was eaten: a hand that changes cancels the bite without a word.
+    eaten = await waitFor(bot.inventory, "updateSlot", () => left() < before[0] || bot.food > before[1], 700);
   } finally {
     bot.meal = null;
     const back = held && held.name !== food.name && bot.inventory.items().find((i) => i.type === held.type);
     if (back) await bot.equip(back, "hand");
   }
+  if (!eaten) throw new Error(`I could not finish my ${food.name}.`);
   return `Ate ${food.name}. Food ${bot.food}/20.`;
 }
 
@@ -880,9 +909,11 @@ export function startWatch(bot, { agent, play, report = () => {} }) {
 
 const TELL_AGAIN_MS = 10000;
 // The body's reflexes: strike what is in reach, eat when hungry. Everything else is decided in School Agent.
+const BITE_AGAIN_MS = 3000;
 export function startReflexes(bot, { getConfig, report = () => {} }) {
   let busy = false;
   let struck = 0;
+  let biteAt = 0; // a bite that failed is not tried again at once
   const told = new Map(); // monster -> when it was last reported
   const timer = setInterval(async () => {
     if (busy || !bot.entity) return;
@@ -904,8 +935,10 @@ export function startReflexes(bot, { getConfig, report = () => {} }) {
           return;
         }
       }
-      if (config.autoEat && bot.game?.gameMode !== "creative" && wantsToEat(bot) && bestFood(bot)) {
+      if (config.autoEat && bot.game?.gameMode !== "creative" && Date.now() >= biteAt && wantsToEat(bot) && bestFood(bot)) {
+        biteAt = Date.now() + BITE_AGAIN_MS;
         report(await eat(bot));
+        biteAt = 0;
       }
     } catch {
       // a reflex never stops the bot

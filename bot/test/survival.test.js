@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
@@ -417,11 +418,18 @@ test("the hand keeps its tool, unless another one is faster; never meat or a swo
 
 test("a bite puts the tool back in the hand", async () => {
   const pick = { type: 3, name: "stone_pickaxe" };
-  const meat = { type: 1, name: "cooked_beef" };
+  const meat = { type: 1, name: "cooked_beef", count: 2 };
   const hand = [];
-  const bot = { food: 10, heldItem: pick, inventory: { items: () => [meat, pick] }, equip: async (i) => hand.push(i.name), consume: async () => {} };
+  const bot = { food: 10, heldItem: pick, inventory: { items: () => [meat, pick] }, equip: async (i) => hand.push(i.name), consume: async () => meat.count-- };
   await eat(bot);
   assert.deepEqual(hand, ["cooked_beef", "stone_pickaxe"]);
+});
+
+test("a bite that did not go down is not announced as eaten", async () => {
+  const meat = { type: 1, name: "beef", count: 3 };
+  const inventory = Object.assign(new EventEmitter(), { items: () => [meat] });
+  const bot = { food: 17, heldItem: null, inventory, equip: async () => {}, consume: async () => {} };
+  await assert.rejects(eat(bot), /could not finish/);
 });
 
 test("too weak for the night: it stays in when its house is near, and works by day", () => {
@@ -436,4 +444,20 @@ test("too weak for the night: it stays in when its house is near, and works by d
   bot.health = 4;
   bot.home = () => null;
   assert.equal(outmatched(bot), false, "no house: staying outside would not help");
+});
+
+test("bobbing against a shore is not going forward: it gets out of the water instead", async () => {
+  const at = new Vec3(0.5, 60, 0.5);
+  const bob = setInterval(() => (at.y = at.y > 60 ? 59 : 61.5), 200);
+  const bot = {
+    entity: { position: at, isInWater: true, yaw: 0 },
+    entities: {},
+    blockAt: () => ({ name: "water", boundingBox: "empty" }), // no ledge in reach
+    pathfinder: { movements: {}, setMovements: () => {}, setGoal: () => {}, goto: () => new Promise(() => {}) },
+  };
+  try {
+    await assert.rejects(travel(bot, {}, "my house", 60000), /afloat/);
+  } finally {
+    clearInterval(bob);
+  }
 });

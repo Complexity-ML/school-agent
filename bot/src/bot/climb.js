@@ -59,7 +59,10 @@ const EDGES = [
   [0, -1],
 ];
 const HOP_MS = 3000;
-export async function ontoLedge(bot, shouldStop = () => false) {
+export async function ontoLedge(bot, shouldStop = () => false, toward = null) {
+  // The edge on the side it is going to comes first.
+  const ahead = ([dx, dz]) => (toward ? dx * (toward.x - bot.entity.position.x) + dz * (toward.z - bot.entity.position.z) : 0);
+  const edges = [...EDGES].sort((a, b) => ahead(b) - ahead(a));
   const feet = bot.entity.position.floored();
   const water = [1, 0, -1].map((up) => feet.offset(0, up, 0)).find((p) => isLiquid(bot.blockAt(p)));
   if (!water || !isLiquid(bot.blockAt(water))) return false;
@@ -68,7 +71,7 @@ export async function ontoLedge(bot, shouldStop = () => false) {
     // Room to rise out of the water: the body is two blocks high.
     for (const up of [1, 2])
       if ((await openCell(bot, water.offset(0, up, 0), { byHand: true })) !== "open" && isSolid(bot.blockAt(water.offset(0, up, 0)))) return false;
-    for (const [dx, dz] of EDGES) {
+    for (const [dx, dz] of edges) {
       if (shouldStop() || alarm(bot)) return false;
       const ledge = water.offset(dx, 0, dz);
       if (!isSolid(bot.blockAt(ledge)) || onSite(bot.site?.(), ledge)) continue;

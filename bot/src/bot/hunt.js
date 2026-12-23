@@ -2,7 +2,8 @@
 import pathfinderPkg from "mineflayer-pathfinder";
 import { isA } from "./families.js";
 import { wander } from "./seek.js";
-import { alarm, clearAhead, collectDrops, equipWeapon, waitFor } from "./survival.js";
+import { ontoLedge } from "./climb.js";
+import { across, alarm, clearAhead, collectDrops, equipWeapon, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -58,7 +59,8 @@ export async function hunt(bot, count, shouldStop = () => false, animal = "any")
 
 // One run from the first step to the last hit. True when the animal is down.
 async function chase(bot, prey, shouldStop) {
-  bot.pathfinder.setGoal(new goals.GoalFollow(prey, 1), true);
+  const follow = () => bot.pathfinder.setGoal(new goals.GoalFollow(prey, 1), true);
+  follow();
   const started = Date.now();
   let struck = 0;
   let at = bot.entity.position.clone();
@@ -74,11 +76,15 @@ async function chase(bot, prey, shouldStop) {
         await bot.lookAt(prey.position.offset(0, prey.height * 0.7, 0), true);
         bot.attack(prey);
       }
-      if (bot.entity.position.distanceTo(at) > 1 || bot.targetDigBlock || prey.position.distanceTo(bot.entity.position) <= REACH) {
+      if (across(bot.entity.position, at) > 1 || bot.targetDigBlock || prey.position.distanceTo(bot.entity.position) <= REACH) {
         at = bot.entity.position.clone();
         movedAt = Date.now();
       } else if (Date.now() - movedAt > BLOCKED_MS) {
-        if (!(await clearAhead(bot))) break;
+        if (bot.entity.isInWater) {
+          bot.pathfinder.setGoal(null);
+          if (!(await ontoLedge(bot, shouldStop, prey.position))) break;
+          follow();
+        } else if (!(await clearAhead(bot))) break;
         movedAt = Date.now();
       }
       await new Promise((r) => setTimeout(r, 50));
