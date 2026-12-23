@@ -63,6 +63,9 @@ export const en: Record<string, string> = {
   "Approuver et exécuter": "Approve and run",
   "Refuser": "Decline",
   "{0} éléments": "{0} items",
+  "{0} en attente": "{0} waiting",
+  "{0} en erreur": "{0} failed",
+  "{0} vérifiés, {1} erreur(s)": "{0} checked, {1} error(s)",
   "{0} fils": "{0} wires",
   // ---- Inspecteur
   "Rétablir la valeur par défaut": "Restore the default value",

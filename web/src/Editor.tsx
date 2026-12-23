@@ -576,7 +576,7 @@ function Canvas({
           {connected ? t("Synchronisé") : t("Hors ligne")}
         </Badge>
         <div className="hidden -space-x-2 lg:flex">
-          {[{ clientId: -1, name: cd.user.name + " (vous)", color: cd.user.color }, ...peers].map((p) => (
+          {[{ clientId: -1, name: cd.user.name + t(" (vous)"), color: cd.user.color }, ...peers].map((p) => (
             <Tooltip key={p.clientId}>
               <TooltipTrigger asChild>
                 <Avatar className="size-7 ring-2 ring-background">

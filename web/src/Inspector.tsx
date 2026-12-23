@@ -220,7 +220,7 @@ function BatchReviews({project,card}:{project:string;card:string}){
  return <>{error && <Note warn>{error}</Note>}
  {rows.slice(0,8).map(r=><div key={r.id} className="space-y-2 rounded-md border p-3 text-xs">
     <strong>{t("Lot ")}{r.batch} · {r.evidence.size}{t(" éléments · palier ")}{r.evidence.tier}</strong>
-    <p>{r.evidence.checks.map(v=>v.processed+" vérifiés, "+v.errors+" erreur(s)").join(" · ")} · {r.evidence.remaining}{t(" restants")}</p>
+    <p>{r.evidence.checks.map(v=>t("{0} vérifiés, {1} erreur(s)", v.processed, v.errors)).join(" · ")} · {r.evidence.remaining}{t(" restants")}</p>
     {r.recommendation && <p>{t("Avis · ")}{r.recommendation.reason}</p>}
     {r.pending?<div className="flex flex-wrap gap-2">
       {["continue","stop"].map(action=><Button key={action} size="sm" variant="outline" onClick={async()=>{

@@ -11,7 +11,7 @@ export function zoneActivity(zone: Zone, cards: CardInstance[], live: Record<str
   const waiting = traces.filter(t=>t.status==="waiting" && runs[t.runId]?.status==="running").length;
   const errors = traces.filter(t=>["error","incident"].includes(t.status)).length;
   const running = Object.values(runs).filter(r=>r.status==="running" && (r.zoneIds?.includes(zone.id) || r.zoneId===zone.id)).length;
-  const state = waiting ? waiting+" en attente" : errors ? errors+" en erreur" : running ? t("Flux en cours") :
+  const state = waiting ? t("{0} en attente", waiting) : errors ? t("{0} en erreur", errors) : running ? t("Flux en cours") :
     zone.paused ? t("En pause") : zone.listenTo && zone.entryCard ? t("À l’écoute") : traces.length ? t("Dernière activité") : t("Prête");
   return {members, waiting, errors, running, state, last:traces[0]};
 }

@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # La version de Rust vient de rust-toolchain.toml : clippy s'installe sur celle-là.
-      - run: rustup toolchain install --profile minimal --component clippy
+      # Version de Rust et clippy : rust-toolchain.toml.
+      - run: rustup toolchain install && cargo clippy --version
       - uses: Swatinem/rust-cache@v2
       - name: protoc (SDK Temporal)
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev

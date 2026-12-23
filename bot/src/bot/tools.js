@@ -5,6 +5,7 @@ import { Vec3 } from "vec3";
 import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
+import { seek } from "./seek.js";
 import {
   collectDrops,
   craft,
@@ -262,7 +263,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
         const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
-        if (!spot) break;
+        if (!spot) {
+          // None left around: go and look further, unless some are there but out of reach.
+          if (!skipped.size && (await seek(bot, ids, block, shouldStop))) continue;
+          break;
+        }
         const target = bot.blockAt(spot);
         const problem = await equipFor(bot, target);
         if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
@@ -288,7 +293,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const got = gainedSince(bot, before);
         return `Interrupted after ${done} ${block}${got ? ` (picked up ${got})` : ""}: ${alarmed}.`;
       }
-      if (!done) throw new Error(skipped.size ? `I could not get any ${block} (${reason}).` : `No ${block} within ${RADIUS} blocks.`);
+      if (!done)
+        throw new Error(
+          skipped.size ? `I could not get any ${block} (${reason}).` : `I looked for ${block} and found none yet: I will carry on from here next time.`,
+        );
       const gained = gainedSince(bot, before);
       return gained ? `Broke ${done} ${block} and picked up ${gained}.` : `Broke ${done} ${block} but picked nothing up.`;
     },

@@ -193,7 +193,9 @@ export async function craft(bot, itemName, count = 1) {
         table = await placeWithRoom(bot, carried);
         if (!table) throw new Error("I carry a crafting table but there is no free spot within reach to place it.");
       } else if (itemName !== "crafting_table" && bot.recipesFor(item.id, null, 1, true)[0]) {
-        // Only the table is missing: make one (4 planks), as a player starting from nothing would.
+        // Only the table is missing: make one, as a player starting from nothing would. Its 4 planks
+        // come from a log when there is one, to keep enough of them for the item itself.
+        await craftFamily(bot, "planks", 4).catch(() => {});
         await craft(bot, "crafting_table");
         return craft(bot, itemName, count);
       }
@@ -262,11 +264,12 @@ export async function worldReady(bot, timeoutMs = 10000) {
   clearTimeout(timer);
 }
 
-// Where a pathfinder goal points to, for the camera overlay (GoalNear/GoalBlock: x y z; GoalLookAtBlock: pos).
-function goalSpot(goal) {
+// Where a pathfinder goal points to, for the camera overlay (GoalNear/GoalBlock: x y z; GoalLookAtBlock: pos;
+// GoalNearXZ has no height: `level` instead).
+function goalSpot(goal, level) {
   const g = goal?.goal ?? goal; // GoalInvert wraps another goal
   const p = g?.pos ?? (Number.isFinite(g?.x) ? g : null);
-  return p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null;
+  return p ? { x: Math.floor(p.x), y: Math.floor(p.y ?? level), z: Math.floor(p.z) } : null;
 }
 
 // Movement sensor: how the last trip went ("arrived", "pushed back, retried", "pushed back",
@@ -277,7 +280,7 @@ function noteTrip(bot, status, what) {
 
 // options.watch: stop on an alarm (default). Hiding from danger sets it to false.
 export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS, { watch = true } = {}) {
-  bot.lastTrip = { status: "moving", what, at: Date.now(), target: goalSpot(goal) };
+  bot.lastTrip = { status: "moving", what, at: Date.now(), target: goalSpot(goal, bot.entity?.position.y) };
   try {
     await travelOnce(bot, goal, what, timeoutMs, watch);
     noteTrip(bot, bot.lastTrip?.retried ? "pushed back, retried" : "arrived", what);
