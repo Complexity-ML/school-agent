@@ -11,6 +11,7 @@ import { DECOR, countDecor, decorSpots, inHomeShell, onSite, sizeFor } from "./h
 import { climbs, reaches, tacticFor, towerHeight } from "./fight.js";
 import { hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
+import { climbStraight, stepUp, wayOut } from "./climb.js";
 import { center, digDown, soundBelow } from "./shaft.js";
 import { findKnown, isOre } from "./sight.js";
 import { SMELTED, smelt } from "./smelt.js";
@@ -356,28 +357,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     const base = bot.entity.position.floored();
     await center(bot, base);
     for (let left = towerHeight((p) => bot.blockAt(p), base); left > 0; left--) {
-      const under = bot.entity.position.floored();
-      const block = bot.inventory.items().find((i) => SHELTER_BLOCKS.some((b) => isA(i.name, b)));
-      if (!block) break;
-      bot.placing = true; // the hand is taken: no sword until the block is down
       try {
-        const plant = bot.blockAt(under);
-        if (plant?.name !== "air" && plant?.diggable) await digBlock(bot, plant); // grass in the way
-        await bot.equip(block, "hand");
-        await bot.look(bot.entity.yaw, -Math.PI / 2, true);
-        bot.setControlState("jump", true);
-        for (let i = 0; i < 30 && bot.entity.position.y < under.y + 1.05; i++) await sleep(20);
-        await bot.placeBlock(bot.blockAt(under.offset(0, -1, 0)), new Vec3(0, 1, 0));
-        placed.push(under);
-      } catch (error) {
-        // pushed aside by a blow: the next pass tries again
-        bot.emit("pillarFailed", error);
-        break;
-      } finally {
-        bot.setControlState("jump", false);
-        bot.placing = false;
+        placed.push(await stepUp(bot, SHELTER_BLOCKS));
+      } catch {
+        break; // pushed aside by a blow: the next pass tries again
       }
-      for (let i = 0; i < 20 && !bot.entity.onGround; i++) await sleep(50);
     }
   }
 
@@ -761,12 +745,19 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     tools[name] = async (args) => {
       await surface(bot);
       // Never starts a job under the blows of stronger monsters: safe first.
+      // Out of the mine before any work on the surface: from down there no path would be found.
+      const top = needsSurface(name, args) ? wayOut((p) => bot.blockAt(p), bot.entity.position.floored(), bot.site?.()) : null;
+      if (top !== null && !(await climbStraight(bot, top, shouldStop))) await climbTo(bot, top).catch(() => {});
       if (name !== "take_shelter" && tooFarTonight(bot)) await goHome().catch(() => {});
       const hid = name !== "take_shelter" && outmatched(bot) ? `${await hide()} ` : "";
       const result = await work(args);
       return hid && typeof result === "string" ? hid + result : result;
     };
   }
+
+  // What can be done down a mine: digging stone and ores, crafting, smelting, hiding.
+  const needsSurface = (name, args) =>
+    !["take_shelter", "craft_item", "smelt_item"].includes(name) && !(name === "dig_block" && (isOre(args?.block) || args?.block === "stone"));
 
   // At nightfall, far away: back to the house first, and the work goes on around it.
   async function goHome() {

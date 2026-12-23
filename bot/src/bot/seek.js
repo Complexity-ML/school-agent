@@ -2,6 +2,7 @@
 // goes, then walk on to discover more of it.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { climbStraight } from "./climb.js";
 import { depthOf, digGallery } from "./gallery.js";
 import { fromTheGround, withTowers } from "./moves.js";
 import { digDown } from "./shaft.js";
@@ -135,6 +136,7 @@ export async function explore(bot, memory, shouldStop = () => false) {
 // Back up from a mine: straight up, on a pillar of what was dug on the way down.
 const LIFT = 12;
 export async function climbTo(bot, y) {
+  if (await climbStraight(bot, y)) return;
   const { movements } = bot.pathfinder;
   const usual = movements.scafoldingBlocks;
   movements.scafoldingBlocks = ["dirt", "cobbled_deepslate", "cobblestone"].map((name) => bot.registry.itemsByName[name].id);
