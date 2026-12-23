@@ -290,3 +290,19 @@ test("the bot hides only from monsters stronger than it, given its health and we
   bot.entities = {};
   assert.equal(outmatched(bot), false, "nearly dead but alone: stopping would not heal it");
 });
+
+test("a trip that no longer moves is given up in seconds, unless the bot is digging its way", async () => {
+  const bot = {
+    entity: { position: new Vec3(0, 64, 0) },
+    time: { timeOfDay: 1000 },
+    entities: {},
+    health: 20,
+    targetDigBlock: {},
+    pathfinder: { setGoal: () => {}, goto: () => new Promise(() => {}) },
+  };
+  const started = Date.now();
+  setTimeout(() => (bot.targetDigBlock = null), 1500);
+  await assert.rejects(travel(bot, {}, "the stone", 20000), /stuck on the way to the stone/);
+  const took = Date.now() - started;
+  assert.ok(took > 7000 && took < 10000, `${took} ms`);
+});

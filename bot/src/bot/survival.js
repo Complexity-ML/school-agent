@@ -369,6 +369,7 @@ async function travelOnce(bot, goal, what, timeoutMs, watch) {
   }
 }
 
+const STUCK_MS = 6000; // working out a long way can take 5 s without a step
 function trip(bot, goal, what, timeoutMs, watch = true) {
   return new Promise((resolve, reject) => {
     const watcher = watch
@@ -377,6 +378,16 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
           if (reason) end(new Alarmed(`I stopped on the way to ${what}: ${reason}.`));
         }, 500)
       : null;
+    // Standing still without digging: the path leads nowhere. Better give up now than wait for the time limit.
+    let last = null;
+    let movedAt = Date.now();
+    const stuck = setInterval(() => {
+      const here = bot.entity?.position;
+      if (!here || !last || bot.targetDigBlock || here.distanceTo(last) > 0.3) {
+        last = here?.clone();
+        movedAt = Date.now();
+      } else if (Date.now() - movedAt > STUCK_MS) end(new Error(`I got stuck on the way to ${what}${path ? ` (last path: ${path})` : ""}.`));
+    }, 250);
     let path = "";
     let pushedBack = 0;
     let spot = null;
@@ -398,6 +409,7 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
       done = true;
       clearTimeout(timer);
       clearInterval(watcher);
+      clearInterval(stuck);
       bot.removeListener?.("path_update", onPath);
       bot.removeListener?.("forcedMove", onPushedBack);
       if (error) {
