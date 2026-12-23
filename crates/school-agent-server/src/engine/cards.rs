@@ -63,8 +63,17 @@ fn as_items(v: &Value) -> Vec<Value> {
 
 // ---------------------------------------------------------------- condition
 
-/// Comparaison sans interpréter le contenu des champs comme du code.
+/// Une comparaison, ou plusieurs reliées par `and` comme dans les stratégies. Un « and »
+/// à l'intérieur d'un texte comparé n'en sépare pas deux.
 pub fn eval_rule(rule: &str, input: &Value) -> Result<bool, String> {
+    let parts: Vec<&str> = rule.split(" and ").collect();
+    if parts.iter().any(|p| !p.contains(['=', '<', '>'])) { return compare(rule, input); }
+    // Toutes sont lues, pour qu'une faute se voie même quand la première est fausse.
+    parts.into_iter().try_fold(true, |all, part| Ok(compare(part, input)? && all))
+}
+
+/// Comparaison sans interpréter le contenu des champs comme du code.
+fn compare(rule: &str, input: &Value) -> Result<bool, String> {
     let pos = rule.find(['=', '!', '<', '>']).ok_or("Comparateur absent")?;
     let (left, rest) = rule.split_at(pos);
     let op = ["==", "!=", ">=", "<=", ">", "<"].into_iter()
@@ -135,6 +144,10 @@ mod tests {
         assert!(eval_rule("input.n < input.limit", &json!({"n":"2","limit":5})).unwrap());
         assert!(eval_rule("input.missing != 4", &v).is_err());
         assert!(eval_rule("nimporte quoi", &v).is_err());
+        assert!(eval_rule("input.n >= 3 and input.deep.ok == true", &v).unwrap());
+        assert!(!eval_rule("input.n >= 3 and input.n < 3", &v).unwrap());
+        assert!(eval_rule("input.n > 9 and input.missing == 1", &v).is_err());
+        assert!(eval_rule("input.t == salt and pepper", &json!({ "t": "salt and pepper" })).unwrap());
     }
 
     #[test]
