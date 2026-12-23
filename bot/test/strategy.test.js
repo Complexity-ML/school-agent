@@ -153,3 +153,15 @@ test("hurt with nothing to eat, it does not hide for nothing: the work goes on",
   assert.ok(Date.now() - started < 12000, "a short stop");
   assert.equal(strategies.match(sensors(bot)), null, "it goes and finds food");
 });
+
+test("air goes before every other strategy, and is tried again at once", () => {
+  const s = store();
+  s.zone = "mine";
+  s.arm({ when: "monsters >= 1", moves: "burrow", where: "zone" });
+  const air = s.arm({ when: "underwater == true and oxygen < 16", moves: "nager, miner vers le haut, nager" });
+  assert.equal(air.moves, "swim, dig_up, swim");
+  const drowning = { ...calm, monsters: 1, underwater: true, oxygen: 8 };
+  assert.equal(s.match(drowning), air);
+  s.ended(air, { seconds: 5, healthBefore: 9, healthAfter: 7, against: [], failed: "no luck", still: true });
+  assert.equal(s.match(drowning), air, "no pause: there is no air to wait with");
+});

@@ -761,7 +761,7 @@ mod objective_tests {
             add_objective(&doc, false, &palette(), o, Place::Theme).unwrap();
         }
         let [cards, _, wires] = read(&doc);
-        assert_eq!(cards.values().filter(|c| c["kind"] == "mc_strategy").count(), 6);
+        assert_eq!(cards.values().filter(|c| c["kind"] == "mc_strategy").count(), 7);
         let last = cards.values().find(|c| c["label"] == "Nuit loin de la maison : rentrer").unwrap();
         let wood = cards.values().find(|c| c["kind"] == "condition").unwrap();
         assert!(wires.values().any(|w| w["source"] == last["id"] && w["target"] == wood["id"]));

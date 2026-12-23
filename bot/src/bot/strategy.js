@@ -14,6 +14,8 @@ export const MOVES = {
   shield: { words: ["bouclier"], min: 2, max: 30, usual: 8 },
   rest: { words: ["repos", "récupérer"], min: 5, max: 120, usual: 120 },
   eat: { words: ["manger"] },
+  swim: { words: ["nager"], min: 3, max: 25, usual: 12 },
+  dig_up: { words: ["miner vers le haut", "remonter"], min: 1, max: 20, usual: 8 },
 };
 const MAX_MOVES = 8;
 const PER_AGENT = 6; // strategies the agent may keep: the oldest goes
@@ -69,6 +71,9 @@ export function parseWhen(text, known) {
   });
 }
 
+// Air does not wait: such a strategy goes before all others and is never paused.
+const forAir = (strategy) => strategy.tests.some((t) => t.name === "oxygen");
+
 const holds = (tests, sensors) => tests.every(({ name, op, value, other }) => TESTS[op](sensors[name], other ? sensors[other] : value));
 
 export class Strategies {
@@ -117,10 +122,11 @@ export class Strategies {
     return before ?? next;
   }
 
-  // In order of priority: those of the zone, those of the whole plan, those of the agent.
+  // In order of priority: air, then those of the zone, those of the whole plan, those of the agent.
   get all() {
     const own = this.plan.filter((s) => s.zone);
-    return [...own, ...this.plan.filter((s) => !s.zone), ...this.agent];
+    const list = [...own, ...this.plan.filter((s) => !s.zone), ...this.agent];
+    return [...list.filter(forAir), ...list.filter((s) => !forAir(s))];
   }
 
   // The first strategy whose rule holds. Those that just failed let the next ones try.
@@ -145,7 +151,8 @@ export class Strategies {
   // How a tactic ended, for the next choice and for the agent.
   ended(strategy, { seconds, healthBefore, healthAfter, against, failed = null, died = false, still = false }) {
     strategy.used++;
-    if (failed) strategy.pausedUntil = this.now() + PAUSE_MS;
+    if (forAir(strategy)) strategy.pausedUntil = 0;
+    else if (failed) strategy.pausedUntil = this.now() + PAUSE_MS;
     else if (still && healthAfter <= healthBefore) strategy.pausedUntil = this.now() + USELESS_MS;
     if (!died)
       this.note({

@@ -3,6 +3,7 @@
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { climbTo } from "./seek.js";
+import { ceiling, headUnderWater, surface, wayToAir } from "./breath.js";
 import { stepUp } from "./climb.js";
 import { isA } from "./families.js";
 import { aim, climbs, inSight, reaches, recoverMs, towerHeight } from "./fight.js";
@@ -42,6 +43,7 @@ const DRAW_MS = 1100; // a bow fully drawn
 const SHOT_RANGE = 30;
 const TOO_CLOSE = 4; // the sword does better
 const STRIKE_MS = 250; // shield down, the time of a blow
+const ARM = 4; // from the eyes to the underside of a block it can mine
 const DASH_FROM = 7;
 const DASH_MS = 4000;
 const CLIMB_ROOM = 6; // a zombie walks four blocks during the climb, and one blow brings the bot down
@@ -295,6 +297,38 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
 
     async eat() {
       await eat(bot);
+    },
+
+    // Up to the air through open water.
+    async swim(play, seconds) {
+      play.stance = null;
+      await Promise.race([surface(bot), sleep(seconds * 1000)]);
+    },
+
+    // Closed in under water: it mines what is over its head, standing on the ground (five times faster
+    // than afloat), a block under its feet when the ceiling is out of reach.
+    async dig_up(play, blocks) {
+      play.stance = null;
+      bot.pathfinder.setGoal(null);
+      bot.diggingOut = true;
+      const see = (p) => bot.blockAt(p);
+      try {
+        for (let dug = 0; dug < blocks && headUnderWater(bot) && !play.over();) {
+          for (const key of ["forward", "jump", "sneak"]) bot.setControlState(key, false);
+          for (let i = 0; i < 30 && !bot.entity.onGround; i++) await sleep(50);
+          const eyes = bot.entity.position.offset(0, 1.62, 0);
+          if (wayToAir(see, eyes.floored())) return; // open water up to the air: it swims
+          const block = ceiling(see, eyes.floored());
+          if (!block) return;
+          if (block.position.y - eyes.y > ARM) await stepUp(bot, BUILDING);
+          else {
+            await digBlock(bot, block);
+            dug++;
+          }
+        }
+      } finally {
+        bot.diggingOut = false;
+      }
     },
   };
 

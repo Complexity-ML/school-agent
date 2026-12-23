@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { wayToAir } from "../src/bot/breath.js";
+import { ceiling, wayToAir } from "../src/bot/breath.js";
 
 // A flooded tunnel (y = 0, x from 0 to 5) under a stone ceiling, with a shaft up to the air at x = 5.
 const world = (p) => {
@@ -19,6 +19,15 @@ test("under a ceiling, the way to the air goes along the water, not into the roc
 test("no air anywhere: says so instead of looking forever", () => {
   assert.equal(
     wayToAir(() => ({ name: "water", boundingBox: "empty" }), new Vec3(0, 0, 0)),
+    null,
+  );
+});
+
+test("closed in under water, it sees only the ceiling right over its head", () => {
+  const pocket = (p) => (p.y <= 2 ? { name: "water", boundingBox: "empty", position: p } : { name: "stone", boundingBox: "block", position: p });
+  assert.equal(ceiling(pocket, new Vec3(0, 0, 0)).position.y, 3);
+  assert.equal(
+    ceiling(() => ({ name: "water", boundingBox: "empty" }), new Vec3(0, 0, 0)),
     null,
   );
 });

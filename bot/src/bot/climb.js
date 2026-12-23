@@ -57,7 +57,8 @@ export async function climbStraight(bot, y, shouldStop = () => false) {
     if (shouldStop() || alarm(bot) || failed === TRIES) return false;
     const feet = bot.entity.position.floored();
     const above = feet.offset(0, 2, 0);
-    if ([above, above.offset(0, 1, 0)].some((p) => isLiquid(bot.blockAt(p)))) return false;
+    // Water that came in: it swims from here on. Lava: no further.
+    if (isLiquid(bot.blockAt(above)) || bot.blockAt(above.offset(0, 1, 0))?.name === "lava") return false;
     try {
       for (let i = 0; i < FALLING && isSolid(bot.blockAt(above)); i++) {
         await equipFor(bot, bot.blockAt(above));

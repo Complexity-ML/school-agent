@@ -6,7 +6,8 @@ const LUNGS_FULL = 16; // out of 20: enough air to swim on
 const LAST_BREATHS = 9; // from here on, air comes before any work
 const LIMIT_MS = 25000;
 
-const isWater = (block) => block?.name === "water" || block?.name === "bubble_column" || block?.name === "seagrass" || block?.name === "kelp_plant";
+const WATER = new Set(["water", "bubble_column", "seagrass", "tall_seagrass", "kelp", "kelp_plant"]);
+const isWater = (block) => WATER.has(block?.name);
 const isOpen = (block) => block && !isWater(block) && block.name !== "lava" && block.boundingBox === "empty";
 
 export const headUnderWater = (bot) => Boolean(bot.entity?.position && isWater(bot.blockAt(bot.entity.position.offset(0, HEAD, 0))));
@@ -55,7 +56,9 @@ async function swimUp(bot) {
       if (!under && (bot.oxygenLevel ?? 20) >= LUNGS_FULL) return true;
       if (under) {
         const head = bot.entity.position.offset(0, HEAD, 0).floored();
-        const next = wayToAir((p) => bot.blockAt(p), head)?.[1] ?? head.offset(0, 1, 0);
+        const way = wayToAir((p) => bot.blockAt(p), head);
+        if (!way) return false; // closed in: swimming will not do, a strategy may dig its way out
+        const next = way[1] ?? head.offset(0, 1, 0);
         const aside = next.x !== head.x || next.z !== head.z;
         if (aside) await bot.lookAt(next.offset(0.5, 0.5, 0.5), true);
         bot.setControlState("forward", aside);
@@ -77,11 +80,21 @@ async function swimUp(bot) {
 // single block was enough to drown it.
 export const mustBreathe = (bot) => headUnderWater(bot) && (bot.oxygenLevel ?? 20) <= LAST_BREATHS;
 
+// The ceiling of the water the bot is in: the first solid block straight above its head. Null: it is
+// further than its arm could ever reach.
+export function ceiling(blockAt, head, reach = 8) {
+  for (let up = 1; up <= reach; up++) {
+    const block = blockAt(head.offset(0, up, 0));
+    if (block?.boundingBox === "block") return block;
+  }
+  return null;
+}
+
 // Between two moves: comes up when the head goes under, and treads water instead of sinking.
 export function startBreathing(bot) {
   let floating = false;
   const timer = setInterval(() => {
-    if (!bot.entity || bot.surfacing) return;
+    if (!bot.entity || bot.surfacing || bot.diggingOut) return;
     if (mustBreathe(bot)) {
       if (bot.targetDigBlock) bot.stopDigging();
       return void surface(bot).catch(() => {});

@@ -189,6 +189,7 @@ test("sensors: night, nearest enemy and danger, read without acting", async () =
     hungry: false,
     oxygen: 20,
     inWater: false,
+    underwater: false,
     onFire: false,
     inventoryFull: false,
     atHome: false,

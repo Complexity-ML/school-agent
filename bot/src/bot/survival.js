@@ -1,6 +1,7 @@
 // Survival helpers: choosing the right tool, picking up drops, crafting, eating,
 // and the self-defence reflex. Messages are written for students: when something is
 // impossible the bot says why ("I need a pickaxe to mine stone").
+import { headUnderWater } from "./breath.js";
 import { reaches, recoverMs } from "./fight.js";
 import pathfinderPkg from "mineflayer-pathfinder";
 import { familyOf, familyTotals, isA, isFamily, variants } from "./families.js";
@@ -267,6 +268,7 @@ export function sensors(bot) {
     hungry: food < 14,
     oxygen: bot.oxygenLevel ?? 20,
     inWater: Boolean(bot.entity?.isInWater),
+    underwater: Boolean(bot.blockAt) && headUnderWater(bot),
     onFire: Boolean((bot.entity?.metadata?.[0] ?? 0) & 0x01),
     inventoryFull: typeof bot.inventory?.emptySlotCount === "function" ? bot.inventory.emptySlotCount() === 0 : false,
     atHome: Boolean(home && bot.entity?.position && insideBox(bot.entity.position, home)),
