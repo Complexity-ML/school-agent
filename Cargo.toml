@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/plateau-core", "crates/plateau-server"]
+members = ["crates/school-agent-core", "crates/school-agent-server"]
 
 [workspace.package]
 edition = "2021"

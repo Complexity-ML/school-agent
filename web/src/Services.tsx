@@ -131,7 +131,7 @@ function ImportForm({source,close,saved,local}:{local:boolean;source?:Source;clo
 
 const AUTH_LABEL:Record<string,string>={bearer:"jeton d’accès",header:"clé dans un en-tête",query:"clé dans l’adresse",basic:"identifiant et mot de passe"};
 const AUTH_HELP:Record<string,string>={
-  auto:"Plateau lit dans le document comment le service attend sa clé.",
+  auto:"School Agent lit dans le document comment le service attend sa clé.",
   bearer:"La clé est envoyée comme jeton d’accès (en-tête « Authorization: Bearer »). C’est le cas le plus courant.",
   header:"La clé est envoyée dans un en-tête dont le service donne le nom dans sa documentation.",
   query:"La clé est ajoutée à l’adresse de chaque appel, sous le nom donné par le service.",
@@ -223,7 +223,7 @@ resource "ovh_cloud_project_storage" "fichiers" {
 }`},
   aws:{label:"AWS",region:"eu-west-3",regionHelp:"eu-west-3 pour Paris.",
     keys:[["access_key","Clé d’accès"],["secret_key","Clé secrète"]],
-    help:"Créez une clé d’accès dans la console AWS (IAM, utilisateur dédié à Plateau).",
+    help:"Créez une clé d’accès dans la console AWS (IAM, utilisateur dédié à School Agent).",
     example:`variable "nom" {
   type = string
 }
@@ -306,7 +306,7 @@ function ConnectForm({pick,close,saved}:{pick:Pick;close:()=>void;saved:(id:stri
     <form onSubmit={e=>{e.preventDefault();void save();}}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Logo id={pick.provider??(pick.title==="MariaDB"?"mariadb":pick.kind)}/>{pick.title}</CardTitle>
-        <CardDescription>Plateau lit la liste des opérations du service. Ensuite, chaque opération devient une carte utilisable dans vos projets : les lectures s’exécutent directement, les écritures attendent une validation (ou passent par l’automatisation bornée).</CardDescription>
+        <CardDescription>School Agent lit la liste des opérations du service. Ensuite, chaque opération devient une carte utilisable dans vos projets : les lectures s’exécutent directement, les écritures attendent une validation (ou passent par l’automatisation bornée).</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -524,7 +524,7 @@ export function Services({user,projectId,onLogout}:{user:User;projectId?:string;
     {projectId && <Button variant="ghost" asChild><a href={"#/p/"+projectId}><ArrowLeftIcon/>{project?.name??"Retour au projet"}</a></Button>}
     {!!sources?.length && <Button onClick={openConnect}><PlusIcon/> Connecter un service</Button>}
   </>}>
-    <p className="max-w-2xl text-sm text-muted-foreground">Les services sont ce que vos projets utilisent : une base de données (PostgreSQL, MySQL, MariaDB), un envoi d’emails, un stockage de fichiers, une infra cloud (OVHcloud, AWS, Scaleway), une application en ligne (boutique, CRM…) ou un serveur MCP. Ajoutez-en un, cochez les projets qui l’utilisent, puis glissez ses cartes dans le projet. Pour qu’un assistant (Claude, ChatGPT) pilote Plateau, voyez <a className="underline" href="#/connectors">Connecteurs</a>.</p>
+    <p className="max-w-2xl text-sm text-muted-foreground">Les services sont ce que vos projets utilisent : une base de données (PostgreSQL, MySQL, MariaDB), un envoi d’emails, un stockage de fichiers, une infra cloud (OVHcloud, AWS, Scaleway), une application en ligne (boutique, CRM…) ou un serveur MCP. Ajoutez-en un, cochez les projets qui l’utilisent, puis glissez ses cartes dans le projet. Pour qu’un assistant (Claude, ChatGPT) pilote School Agent, voyez <a className="underline" href="#/connectors">Connecteurs</a>.</p>
     {error && <Alert variant="destructive"><AlertDescription className="flex items-center gap-3">{error}<Button size="sm" variant="outline" onClick={reload}>Réessayer</Button></AlertDescription></Alert>}
     <div className={cn("grid items-start gap-6",!!sources?.length && "lg:grid-cols-[260px_minmax(0,1fr)]")}>
       {!!sources?.length && <Card className="gap-2 py-3">

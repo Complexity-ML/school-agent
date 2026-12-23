@@ -18,9 +18,9 @@ const post=(path,obj)=>session.request(base+path,{method:"POST",headers:{"Conten
 const canvas=async()=>(await session.request(base+"/projects/"+id+"/canvas")).json();
 let id;
 try{
-  server=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:{...process.env,PLATEAU_ADDR:addr,
+  server=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:{...process.env,SCHOOL_AGENT_ADDR:addr,
     TEMPORAL_ADDRESS:process.env.TEMPORAL_ADDRESS??"127.0.0.1:37233",
-    DATABASE_URL:process.env.DATABASE_URL??"postgres://plateau:plateau@127.0.0.1:35432/plateau"}});
+    DATABASE_URL:process.env.DATABASE_URL??"postgres://school_agent:school_agent@127.0.0.1:35432/school_agent"}});
   session=await signup(base);
   await wait(()=>session.request(base+"/engine").then(r=>r.json()).then(v=>v.ready).catch(()=>false));
   ({id}=await (await post("/projects",{name:"Test dynamique"})).json());

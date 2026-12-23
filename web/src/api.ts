@@ -43,7 +43,7 @@ export type Dashboard = { projects: ProjectState[]; recentRuns: RecentRun[] };
 
 async function json<T>(res: Response): Promise<T> {
   // Session expirée : on revient à l'écran de connexion.
-  if (res.status === 401 && !res.url.includes("/api/auth/")) dispatchEvent(new Event("plateau:logout"));
+  if (res.status === 401 && !res.url.includes("/api/auth/")) dispatchEvent(new Event("school-agent:logout"));
   if (!res.ok) {
     const text = await res.text();
     let msg = text;

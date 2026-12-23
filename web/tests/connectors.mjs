@@ -3,9 +3,9 @@ import {createHash,randomBytes} from "node:crypto";
 import assert from "node:assert/strict";
 import {signup} from "./session.mjs";
 const address="127.0.0.1:38086", origin="http://"+address;
-const server=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:{
-  TEMPORAL_ADDRESS:process.env.TEMPORAL_ADDRESS??"127.0.0.1:37233",PLATEAU_ADDR:address,PLATEAU_PUBLIC_URL:origin,
-  DATABASE_URL:process.env.DATABASE_URL??"postgres://plateau:plateau@127.0.0.1:35433/plateau"}});
+const server=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:{
+  TEMPORAL_ADDRESS:process.env.TEMPORAL_ADDRESS??"127.0.0.1:37233",SCHOOL_AGENT_ADDR:address,SCHOOL_AGENT_PUBLIC_URL:origin,
+  DATABASE_URL:process.env.DATABASE_URL??"postgres://school_agent:school_agent@127.0.0.1:35433/school_agent"}});
 const headers={"content-type":"application/json"};
 const grants=origin+"/api/connectors";
 let token,session,seq=0;
@@ -44,7 +44,7 @@ try {
   const code_verifier=randomBytes(32).toString("base64url");
   const code_challenge=createHash("sha256").update(code_verifier).digest("base64url");
   const auth=await a.request(origin+"/oauth/authorize",{method:"POST",redirect:"manual",body:new URLSearchParams({
-    client_id,mode:"session",redirect_uri,code_challenge,code_challenge_method:"S256",response_type:"code",scope:"plateau",resource:origin+"/mcp"})});
+    client_id,mode:"session",redirect_uri,code_challenge,code_challenge_method:"S256",response_type:"code",scope:"school-agent",resource:origin+"/mcp"})});
   assert.equal(auth.status,303);
   const code=new URL(auth.headers.get("location")).searchParams.get("code");
   const exchange=async params=>(await fetch(origin+"/oauth/token",{method:"POST",body:new URLSearchParams({client_id,...params})})).json();

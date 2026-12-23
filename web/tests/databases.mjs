@@ -24,10 +24,10 @@ async function wait(check){
 let server;
 const providers=[];
 try{
-  server=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:{...process.env,PLATEAU_ADDR:addr,
+  server=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:{...process.env,SCHOOL_AGENT_ADDR:addr,
     TEMPORAL_ADDRESS:process.env.TEMPORAL_ADDRESS??"127.0.0.1:37233",
-    DATABASE_URL:process.env.DATABASE_URL??"postgres://plateau:plateau@127.0.0.1:35432/plateau",
-    PLATEAU_ALLOW_PRIVATE_SERVICES:"1",PLATEAU_SECRET_KEY:"0123456789abcdef0123456789abcdef-test"}});
+    DATABASE_URL:process.env.DATABASE_URL??"postgres://school_agent:school_agent@127.0.0.1:35432/school_agent",
+    SCHOOL_AGENT_ALLOW_PRIVATE_SERVICES:"1",SCHOOL_AGENT_SECRET_KEY:"0123456789abcdef0123456789abcdef-test"}});
   const session=await signup(base);
   await wait(()=>session.request(base+"/engine").then(r=>r.json()).then(v=>v.ready).catch(()=>false));
   const post=(path,obj,method="POST")=>session.request(base+path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)});

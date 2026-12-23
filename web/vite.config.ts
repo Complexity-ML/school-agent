@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
-const api = process.env.PLATEAU_API ?? "http://localhost:8080";
+const api = process.env.SCHOOL_AGENT_API ?? "http://localhost:8080";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

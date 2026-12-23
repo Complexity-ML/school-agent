@@ -176,7 +176,7 @@ function HookAddress({ projectId, cardId, onError }: { projectId: string; cardId
             <Button variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(url)}>Copier</Button>
             <Button variant="ghost" size="sm" onClick={create}>Changer d’adresse</Button>
           </div>
-          <Note>Donnez cette adresse au logiciel qui doit prévenir Plateau. Il envoie ses données (JSON ou formulaire) en POST, et le flux démarre. Gardez-la secrète : qui la connaît peut lancer le flux. « Changer d’adresse » désactive l’ancienne.</Note>
+          <Note>Donnez cette adresse au logiciel qui doit prévenir School Agent. Il envoie ses données (JSON ou formulaire) en POST, et le flux démarre. Gardez-la secrète : qui la connaît peut lancer le flux. « Changer d’adresse » désactive l’ancienne.</Note>
         </>
       ) : url === null ? (
         <Button size="sm" onClick={create}>Créer l’adresse</Button>
@@ -242,7 +242,7 @@ export function CardInspector({
   onError: (e: unknown) => void;
 }) {
   const kind = catalog.cards.find((c) => c.id === card.kind);
-  if (!kind) return <Panel><Note warn>Cette carte n’existe plus dans Plateau. Supprimez-la du projet.</Note></Panel>;
+  if (!kind) return <Panel><Note warn>Cette carte n’existe plus dans School Agent. Supprimez-la du projet.</Note></Panel>;
   const source=palette?.sources.find(s=>s.id===card.config.environmentId);
   const capability=source?.cards.find(c=>c.config.capabilityId===card.config.capabilityId);
   const paths = suggestions(cd, card);

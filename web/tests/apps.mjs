@@ -1,5 +1,5 @@
 // Connexion en un clic (Slack, GitHub, Gmail, Notion) : parcours OAuth complet et opérations,
-// contre un faux fournisseur local (PLATEAU_APPS_TEST_BASE) : aucun compte réel requis.
+// contre un faux fournisseur local (SCHOOL_AGENT_APPS_TEST_BASE) : aucun compte réel requis.
 import http from "node:http";
 import {spawn} from "node:child_process";
 import assert from "node:assert/strict";
@@ -50,12 +50,12 @@ async function wait(check,n=300){
 let server;
 const providers=[];
 try{
-  server=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:{...process.env,PLATEAU_ADDR:addr,
+  server=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:{...process.env,SCHOOL_AGENT_ADDR:addr,
     TEMPORAL_ADDRESS:process.env.TEMPORAL_ADDRESS??"127.0.0.1:37233",
-    DATABASE_URL:process.env.DATABASE_URL??"postgres://plateau:plateau@127.0.0.1:35432/plateau",
-    PLATEAU_ALLOW_PRIVATE_SERVICES:"1",PLATEAU_APPS_TEST_BASE:"http://127.0.0.1:38104",PLATEAU_PUBLIC_URL:"http://"+addr,
-    PLATEAU_GITHUB_CLIENT_ID:"gh-id",PLATEAU_GITHUB_CLIENT_SECRET:"gh-secret",PLATEAU_GOOGLE_CLIENT_ID:"g-id",PLATEAU_GOOGLE_CLIENT_SECRET:"g-secret",
-    PLATEAU_SLACK_CLIENT_ID:"sl-id",PLATEAU_SLACK_CLIENT_SECRET:"sl-secret",PLATEAU_NOTION_CLIENT_ID:"no-id",PLATEAU_NOTION_CLIENT_SECRET:"no-secret",PLATEAU_SECRET_KEY:"0123456789abcdef0123456789abcdef-test"}});
+    DATABASE_URL:process.env.DATABASE_URL??"postgres://school_agent:school_agent@127.0.0.1:35432/school_agent",
+    SCHOOL_AGENT_ALLOW_PRIVATE_SERVICES:"1",SCHOOL_AGENT_APPS_TEST_BASE:"http://127.0.0.1:38104",SCHOOL_AGENT_PUBLIC_URL:"http://"+addr,
+    SCHOOL_AGENT_GITHUB_CLIENT_ID:"gh-id",SCHOOL_AGENT_GITHUB_CLIENT_SECRET:"gh-secret",SCHOOL_AGENT_GOOGLE_CLIENT_ID:"g-id",SCHOOL_AGENT_GOOGLE_CLIENT_SECRET:"g-secret",
+    SCHOOL_AGENT_SLACK_CLIENT_ID:"sl-id",SCHOOL_AGENT_SLACK_CLIENT_SECRET:"sl-secret",SCHOOL_AGENT_NOTION_CLIENT_ID:"no-id",SCHOOL_AGENT_NOTION_CLIENT_SECRET:"no-secret",SCHOOL_AGENT_SECRET_KEY:"0123456789abcdef0123456789abcdef-test"}});
   const session=await signup(base);
   await wait(()=>session.request(base+"/engine").then(r=>r.json()).then(v=>v.ready).catch(()=>false));
   const post=(path,obj,method="POST")=>session.request(base+path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(obj??{})});

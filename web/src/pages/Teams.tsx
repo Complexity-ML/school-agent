@@ -66,7 +66,7 @@ export function TeamsPage({ user, onLogout }: { user: User; onLogout: () => void
         membres et les projets.
       </p>
       {invites.length>0 && <Card>
-        <CardHeader><CardTitle>Invitations en attente</CardTitle><CardDescription>Dans Plateau uniquement · validité de 7 jours</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Invitations en attente</CardTitle><CardDescription>Dans School Agent uniquement · validité de 7 jours</CardDescription></CardHeader>
         <CardContent className="grid gap-3">
           {invites.map(i=><div key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="grow">{i.teamName} · {ROLE_LABEL[i.role]} · {i.incoming?"De "+i.sender:"Pour "+i.email}</span>
@@ -141,7 +141,7 @@ export function TeamsPage({ user, onLogout }: { user: User; onLogout: () => void
               </CardContent>
               {manages(t.role) && (
                 <CardFooter>
-                  <AddMember onAdd={(email, role) => act(() => api.invite(t.id, email, role), "Invitation envoyée dans Plateau.")} />
+                  <AddMember onAdd={(email, role) => act(() => api.invite(t.id, email, role), "Invitation envoyée dans School Agent.")} />
                 </CardFooter>
               )}
             </Card>

@@ -47,11 +47,11 @@ const COLORS = ["#D9480F", "#0E7C86", "#6A3FC4", "#2457C5", "#0B7A5C", "#9A6406"
 const NAMES = ["Léa", "Karim", "Inès", "Hugo", "Nora", "Théo"];
 
 function localUser() {
-  const saved = localStorage.getItem("plateau.user");
+  const saved = localStorage.getItem("school-agent.user");
   if (saved) return JSON.parse(saved) as { name: string; color: string };
   const i = Math.floor(Math.random() * NAMES.length);
   const u = { name: NAMES[i], color: COLORS[i] };
-  localStorage.setItem("plateau.user", JSON.stringify(u));
+  localStorage.setItem("school-agent.user", JSON.stringify(u));
   return u;
 }
 

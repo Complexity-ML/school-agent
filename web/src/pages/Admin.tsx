@@ -41,7 +41,7 @@ export function AdminPage({ user, onLogout }: { user: User; onLogout: () => void
       <Card>
         <CardHeader>
           <CardTitle>Comptes de l'instance</CardTitle>
-          <CardDescription>Tous les comptes Plateau de cette instance, avec leurs moyens de connexion.</CardDescription>
+          <CardDescription>Tous les comptes School Agent de cette instance, avec leurs moyens de connexion.</CardDescription>
         </CardHeader>
         <CardContent>
           {!users ? (

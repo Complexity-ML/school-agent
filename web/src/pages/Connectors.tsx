@@ -52,13 +52,13 @@ export function ConnectorsPage({user,onLogout}:{user:User;onLogout:()=>void}) {
               <Badge variant="secondary">Recommandé</Badge>
               {claude && <Badge variant="outline" className="border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300">Connecté</Badge>}
             </CardTitle>
-            <CardDescription>Claude pilote Plateau avec votre compte : il lit vos projets, modifie les canevas et propose des exécutions selon les droits ci-dessous. Aucune clé API : c’est votre abonnement Claude qui sert.</CardDescription>
+            <CardDescription>Claude pilote School Agent avec votre compte : il lit vos projets, modifie les canevas et propose des exécutions selon les droits ci-dessous. Aucune clé API : c’est votre abonnement Claude qui sert.</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="grid list-decimal gap-2 pl-5 text-sm">
               <li>Dans Claude (web, bureau ou mobile), ouvrez <strong>Paramètres → Connecteurs</strong>, puis <strong>Ajouter un connecteur personnalisé</strong>.</li>
-              <li>Nommez-le « Plateau » et collez l’adresse ci-dessous.</li>
-              <li>Cliquez sur <strong>Se connecter</strong>, identifiez-vous avec votre compte Plateau et autorisez l’accès.</li>
+              <li>Nommez-le « School Agent » et collez l’adresse ci-dessous.</li>
+              <li>Cliquez sur <strong>Se connecter</strong>, identifiez-vous avec votre compte School Agent et autorisez l’accès.</li>
               <li>Revenez ici pour choisir ce que Claude a le droit de faire.</li>
             </ol>
           </CardContent>
@@ -66,14 +66,14 @@ export function ConnectorsPage({user,onLogout}:{user:User;onLogout:()=>void}) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><PlugIcon className="size-4"/>ChatGPT, Codex et autres</CardTitle>
-            <CardDescription>Tout assistant qui accepte un serveur MCP distant avec connexion OAuth : ajoutez la même adresse dans ses réglages de connecteurs, puis autorisez l’accès avec votre compte Plateau.</CardDescription>
+            <CardDescription>Tout assistant qui accepte un serveur MCP distant avec connexion OAuth : ajoutez la même adresse dans ses réglages de connecteurs, puis autorisez l’accès avec votre compte School Agent.</CardDescription>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">Chaque assistant autorisé apparaît ci-dessous avec ses propres droits. Vous pouvez le révoquer à tout moment.</CardContent>
         </Card>
       </div>
       <Card size="sm">
         <CardHeader>
-          <CardTitle>Adresse du connecteur Plateau</CardTitle>
+          <CardTitle>Adresse du connecteur School Agent</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
           <code className="grow break-all rounded-md bg-muted px-3 py-2 text-sm">{data?.url ?? "…"}</code>

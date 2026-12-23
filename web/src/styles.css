@@ -1,4 +1,4 @@
-/* Canevas Plateau : blocs, zones, ports et curseurs.
+/* Canevas School Agent : blocs, zones, ports et curseurs.
    Tout le reste de l'interface est en shadcn/ui (Tailwind) ; ici seulement ce que React Flow dessine. */
 
 :root {

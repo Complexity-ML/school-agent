@@ -50,7 +50,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="+", type=Path)
-    parser.add_argument("--push", help="URL complète du point de réception Plateau")
+    parser.add_argument("--push", help="URL complète du point de réception School Agent")
     parser.add_argument("--interval", type=int, default=0, help="Secondes entre deux exports (minimum 30)")
     args = parser.parse_args()
     if args.interval and (not args.push or args.interval < 30):
@@ -59,9 +59,9 @@ def main():
         url = urllib.parse.urlsplit(args.push)
         if url.scheme != "https" and not (url.scheme=="http" and url.hostname in ("localhost","127.0.0.1","::1")):
             parser.error("HTTPS requis hors boucle locale")
-        token = os.environ.get("PLATEAU_SOURCE_TOKEN")
+        token = os.environ.get("SCHOOL_AGENT_SOURCE_TOKEN")
         if not token:
-            parser.error("PLATEAU_SOURCE_TOKEN absent")
+            parser.error("SCHOOL_AGENT_SOURCE_TOKEN absent")
     while True:
         items = [item for path in args.files for item in describe(path)]
         if len({item["id"] for item in items}) != len(items):

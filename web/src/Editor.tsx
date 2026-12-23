@@ -53,14 +53,14 @@ const PACKET_MS = 2600;
 
 const nodeTypes = { card: CardNodeView, zone: ZoneNodeView };
 
-/** Carte d'un type retiré de Plateau : affichée telle quelle pour pouvoir la supprimer. */
+/** Carte d'un type retiré de School Agent : affichée telle quelle pour pouvoir la supprimer. */
 function removedKind(id: string, wires: Wire[]): CardKind {
   const ports = (list: string[]) => [...new Set(list)].map((p) => ({ id: p, label: p, port_type: "event" as const }));
   return {
     id: "removed",
     family: "logic",
     label: "Carte retirée · à supprimer",
-    description: "Ce type de carte n’existe plus dans Plateau.",
+    description: "Ce type de carte n’existe plus dans School Agent.",
     icon: "flow",
     inputs: ports(wires.filter((w) => w.target === id).map((w) => w.targetPort)),
     outputs: ports(wires.filter((w) => w.source === id).map((w) => w.sourcePort)),

@@ -43,8 +43,8 @@ function App() {
   useEffect(() => {
     refresh();
     const out = () => refresh();
-    addEventListener("plateau:logout", out);
-    return () => removeEventListener("plateau:logout", out);
+    addEventListener("school-agent:logout", out);
+    return () => removeEventListener("school-agent:logout", out);
   }, []);
   if (error)
     return (

@@ -6,8 +6,8 @@ import {WebsocketProvider} from "y-websocket";
 import * as Y from "yjs";
 
 const address="127.0.0.1:38085", base="http://"+address+"/api";
-const server=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:{
-  PLATEAU_ADDR:address,DATABASE_URL:"postgres://plateau:plateau@127.0.0.1:35432/plateau"}});
+const server=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:{
+  SCHOOL_AGENT_ADDR:address,DATABASE_URL:"postgres://school_agent:school_agent@127.0.0.1:35432/school_agent"}});
 async function call(user,path,method="GET",body,status=200){
   const res=await user.request(base+path,{method,headers:{"content-type":"application/json"},body:JSON.stringify(body)});
   const text=await res.text();

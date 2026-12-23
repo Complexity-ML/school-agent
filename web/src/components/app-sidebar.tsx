@@ -53,7 +53,7 @@ export function AppSidebar({ user, active, onLogout }: { user: User; active: Sec
                   P
                 </div>
                 <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate font-semibold">Plateau</span>
+                  <span className="truncate font-semibold">School Agent</span>
                   <span className="truncate text-xs text-muted-foreground">Infra, workflows et agents</span>
                 </div>
               </a>

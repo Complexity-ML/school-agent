@@ -1,4 +1,4 @@
-# Plateau
+# School Agent
 
 Un canevas où l'on relie services cloud, workflows et agents.
 

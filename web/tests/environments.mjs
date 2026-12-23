@@ -49,12 +49,12 @@ async function stop(){
 }
 async function start(){
   await stop();
-  const options={...process.env,PLATEAU_ADDR:address,DATABASE_URL:"postgres://plateau:plateau@127.0.0.1:35432/plateau",PLATEAU_SOURCES_JSON:JSON.stringify(sources)};
+  const options={...process.env,SCHOOL_AGENT_ADDR:address,DATABASE_URL:"postgres://school_agent:school_agent@127.0.0.1:35432/school_agent",SCHOOL_AGENT_SOURCES_JSON:JSON.stringify(sources)};
   delete options.TEMPORAL_ADDRESS;
-  child=spawn("target/debug/plateau-server",[],{stdio:"inherit",env:options});
+  child=spawn("target/debug/school-agent-server",[],{stdio:"inherit",env:options});
   if(!session){
     session=await signup(api);
-    process.env.PLATEAU_ADMIN_EMAIL=session.email;
+    process.env.SCHOOL_AGENT_ADMIN_EMAIL=session.email;
     return start();
   }
   let rows=[];
