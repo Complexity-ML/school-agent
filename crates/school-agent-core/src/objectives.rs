@@ -41,6 +41,8 @@ const TOOLS: &str = "Outils";
 const HOME: &str = "Maison";
 const DECOR: &str = "Décoration";
 const EXPLORE: &str = "Exploration";
+const METALS: &str = "Fer et or";
+const GEMS: &str = "Pierres précieuses";
 
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
@@ -76,6 +78,20 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))]),
         objective(DECOR, "home_torches", "Torches : 2", "Le bot cherche du charbon, fabrique des torches et éclaire sa maison finie.", "input.home.torch < 2",
             vec![("mc_dig_block", json!({ "block": "coal_ore", "count": 1 })), ("mc_decorate_home", json!({ "item": "torch", "count": 2 }))]),
+        objective(METALS, "iron", "Fer : 3 lingots", "Le bot mine du fer avec sa pioche en pierre et le fond au four, tant qu'il a moins de 3 lingots.", "input.inventory.iron_ingot < 3",
+            vec![("mc_dig_block", json!({ "block": "iron_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "iron_ingot", "count": 3 }))]),
+        objective(METALS, "iron_pickaxe", "Outil : pioche en fer", "Le bot fabrique une pioche en fer (3 lingots, 2 bâtons) s'il n'en a pas : il la faut pour l'or et les diamants.", "input.inventory.iron_pickaxe < 1",
+            vec![("mc_craft_item", json!({ "item": "iron_pickaxe" }))]),
+        objective(METALS, "iron_sword", "Arme : épée en fer", "Le bot fabrique une épée en fer (2 lingots, 1 bâton) s'il n'en a pas.", "input.inventory.iron_sword < 1",
+            vec![("mc_craft_item", json!({ "item": "iron_sword" }))]),
+        objective(METALS, "gold", "Or : 3 lingots", "Le bot mine de l'or avec sa pioche en fer et le fond au four, tant qu'il a moins de 3 lingots.", "input.inventory.gold_ingot < 3",
+            vec![("mc_dig_block", json!({ "block": "gold_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "gold_ingot", "count": 3 }))]),
+        objective(GEMS, "lapis", "Lapis-lazuli : 4", "Le bot mine du lapis-lazuli tant qu'il en a moins de 4.", "input.inventory.lapis_lazuli < 4",
+            vec![("mc_dig_block", json!({ "block": "lapis_ore", "count": 1 }))]),
+        objective(GEMS, "diamond", "Diamants : 3", "Le bot descend tout au fond miner des diamants avec sa pioche en fer, tant qu'il en a moins de 3, puis remonte.", "input.inventory.diamond < 3",
+            vec![("mc_dig_block", json!({ "block": "diamond_ore", "count": 3 }))]),
+        objective(GEMS, "diamond_pickaxe", "Outil : pioche en diamant", "Le bot fabrique une pioche en diamant (3 diamants, 2 bâtons) s'il n'en a pas.", "input.inventory.diamond_pickaxe < 1",
+            vec![("mc_craft_item", json!({ "item": "diamond_pickaxe" }))]),
         objective(EXPLORE, "explore", "Explorer : 4 lieux", "Le bot part découvrir un nouvel endroit tant qu'il en connaît moins de 4, de jour comme de nuit, puis revient à ses autres objectifs.", "input.explored < 4",
             vec![("mc_explore", json!({}))]),
     ]

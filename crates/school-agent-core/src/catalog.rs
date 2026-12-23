@@ -212,7 +212,7 @@ pub fn catalog() -> Vec<CardKind> {
         card("mc_dig_block", Minecraft, "Miner", "Le bot casse les blocs les plus proches de ce type avec le bon outil et ramasse ce qui tombe.", "tool",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![
-                 field("block", "Bloc (ex. log = tout bois, oak_log, stone)", ConfigFieldKind::Text, json!("log")),
+                 field("block", "Bloc (ex. log = tout bois, stone, iron_ore, gold_ore, diamond_ore)", ConfigFieldKind::Text, json!("log")),
                  field("count", "Nombre", ConfigFieldKind::Number, json!(1)),
              ], free, false),
         card("mc_place_block", Minecraft, "Poser un bloc", "Le bot pose un bloc de son inventaire à côté de lui.", "plus",
@@ -223,6 +223,17 @@ pub fn catalog() -> Vec<CardKind> {
              vec![
                  field("item", "Objet (ex. planks = tout bois, wooden_pickaxe)", ConfigFieldKind::Text, json!("planks")),
                  field("count", "Nombre", ConfigFieldKind::Number, json!(1)),
+             ], free, false),
+        card("mc_smelt_item", Minecraft, "Faire fondre", "Le bot fond du minerai ou cuit de la viande au four le plus proche (il en fabrique un s'il le faut), avec le charbon ou le bois qu'il porte. Comptez 10 secondes par objet.", "compute",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("item", "À obtenir", select(vec![
+                     opt("iron_ingot", "Lingots de fer", None, None),
+                     opt("gold_ingot", "Lingots d'or", None, None),
+                     opt("copper_ingot", "Lingots de cuivre", None, None),
+                     opt("cooked_meat", "Viande cuite", None, None),
+                 ]), json!("iron_ingot")),
+                 field("count", "Nombre", ConfigFieldKind::Number, json!(3)),
              ], free, false),
         card("mc_eat", Minecraft, "Manger", "Le bot mange la meilleure nourriture de son inventaire.", "check",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),

@@ -57,8 +57,16 @@ const tier = (name) => {
 
 // The kind of tool a block wants, from minecraft-data's material ("mineable/pickaxe").
 export function toolKind(block) {
+  // Ores and metal blocks are classed by what is too weak for them: they are all for a pickaxe.
+  if (String(block.material).startsWith("incorrect_for_")) return "pickaxe";
   const kind = String(block.material ?? "").split("/")[1];
   return TOOL_FOR[kind] ?? null;
+}
+
+// Same class, same mistake in the game data: it has no pickaxe speed for them, and the bot dug an ore
+// four times longer than the game asks.
+export function fixOreSpeeds({ materials }) {
+  for (const name of Object.keys(materials)) if (name.startsWith("incorrect_for_")) materials[name] = materials["mineable/pickaxe"];
 }
 
 // Equips the best tool for a block. Returns an explanation if the block cannot be
@@ -77,6 +85,25 @@ export async function equipFor(bot, block) {
     return tools.length ? `I need ${needs} to mine ${block.name}.` : `I need a ${kind ?? "tool"} to mine ${block.name}.`;
   }
   return null;
+}
+
+// The tool for what is dug on the way. pathfinder takes the bag's first item when they are all as fast
+// (dirt without a shovel): the hand went from pickaxe to meat to sword. Here it only changes to go faster.
+export function steadyTool(bot, block) {
+  const time = (item) => block.digTime(item?.type ?? null, false, false, false, [], bot.entity.effects);
+  const tools = bot.inventory.items().filter((i) => damageOf(i.name) > 1 && !i.name.endsWith("_sword"));
+  const best = tools.sort((a, b) => time(a) - time(b))[0] ?? null;
+  const held = bot.heldItem;
+  return tools.some((t) => t.type === held?.type) && time(held) <= time(best) ? held : best;
+}
+
+// The tool a block asks for when the bot has none good enough: known before going to look for it.
+export function lacksTool(bot, block) {
+  if (bot.game?.gameMode === "creative" || !block.harvestTools) return null;
+  if (bot.inventory.items().some((i) => block.harvestTools[i.type])) return null;
+  const names = Object.keys(block.harvestTools).map((id) => bot.registry.items[id]?.name ?? "");
+  const weakest = names.filter((n) => !n.startsWith("golden_")).sort((a, b) => tier(b) - tier(a))[0];
+  return `I need a ${weakest} or better to mine ${block.name}.`;
 }
 
 // Walks over the items dropped near a position so the bot picks them up.
@@ -144,8 +171,16 @@ const LOSING = 14;
 const ZOMBIES_PER_DAMAGE = 0.7;
 const FIGHT_RADIUS = 8;
 const STRONG_FOES = { creeper: 2, witch: 2, cave_spider: 2, vindicator: 3, evoker: 4, piglin_brute: 4, ravager: 6, warden: 20 };
+const FRAIL = 8;
+const isNight = (bot) => (bot.time?.timeOfDay ?? 0) >= 13000 && bot.time.timeOfDay < 23000; // when monsters spawn
+
+// Too weak for the night: the next monster could be the last. With its house near, it waits there to
+// heal, or for the morning when it has nothing to eat.
+export const frailAtNight = (bot) => isNight(bot) && (bot.health ?? 20) <= FRAIL && Boolean(refuge(bot));
+
 export function outmatched(bot) {
   if (!bot.entity?.position) return false;
+  if (frailAtNight(bot)) return true;
   const foes = hostilesNear(bot, FIGHT_RADIUS).reduce((n, e) => n + (STRONG_FOES[e.name] ?? 1), 0);
   if (!foes) return false;
   const health = bot.health ?? 20;
@@ -155,7 +190,7 @@ export function outmatched(bot) {
 
 export function sensors(bot) {
   const time = bot.time?.timeOfDay ?? 0;
-  const night = time >= 13000 && time < 23000; // when monsters spawn
+  const night = isNight(bot);
   const enemy = bot.entity?.position ? hostilesNear(bot, ENEMY_RADIUS)[0] : undefined;
   const enemyDistance = enemy ? Math.round(enemy.position.distanceTo(bot.entity.position)) : 99;
   const health = Math.round(bot.health ?? 20);
@@ -188,6 +223,7 @@ function insideBox(p, { origin, width, depth }) {
 // and says why; the cards take it from there. Weaker monsters are left to the self-defence reflex.
 export function alarm(bot) {
   const s = sensors(bot);
+  if (s.danger && s.enemyDistance > FIGHT_RADIUS) return `I am too weak for the night (health ${s.health}/20)`;
   if (s.danger) return `the monsters are stronger than me (${s.enemy} at ${s.enemyDistance} blocks, health ${s.health}/20)`;
   if (s.oxygen <= 6) return "I am running out of air";
   if (s.onFire) return "I am on fire";
@@ -258,18 +294,20 @@ async function craftOnce(bot, item, table) {
     const recipe = bot.recipesFor(item.id, null, 1, table)[0];
     if (!recipe) return null;
     const had = countOf(bot, item.id);
+    let failure = "the server ignored it";
     bot.crafting = true;
     try {
       await bot.craft(recipe, 1, table ?? undefined);
-      return recipe;
     } catch (error) {
-      if (attempt === CRAFT_TRIES) throw new Error(`I could not craft ${item.name} after ${CRAFT_TRIES} tries (${error.message}).`);
+      failure = error.message;
     } finally {
       bot.crafting = false;
       if (bot.currentWindow) bot.closeWindow(bot.currentWindow); // the craft failed half way
       await settle(bot);
     }
-    if (countOf(bot, item.id) > had) return recipe; // made after all: only the clean-up failed
+    // Only the bag tells: a refused click raises no error, and an error can come after the item was made.
+    if (await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) > had, 1500)) return recipe;
+    if (attempt === CRAFT_TRIES) throw new Error(`I could not craft ${item.name} after ${CRAFT_TRIES} tries (${failure}).`);
   }
 }
 
@@ -290,7 +328,7 @@ async function craftFamily(bot, family, count) {
   return `Crafted ${made.join(", ")}.`;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Ping/pong with the world: resolves when the server's own events make check() true,
 // instead of guessing a delay. Resolves false on timeout.
@@ -429,6 +467,7 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
 // The tool is taken here, not before walking: on the way the hand may have changed (dirt to fill a gap).
 // And feet on the ground first: digging in mid-air takes five times longer.
 export async function digBlock(bot, block) {
+  await bot.meal?.catch(() => {});
   if (toolKind(block)) await equipFor(bot, block);
   for (let i = 0; i < 20 && bot.entity?.onGround === false && !bot.entity.isInWater; i++) await sleep(50);
   const dig = bot.dig(block);
@@ -557,7 +596,7 @@ const REACTS =
 export const canLeanOn = (block) => block?.boundingBox === "block" && !REACTS.test(block.name);
 
 // While a window is open on the server, it stops sending inventory updates: the bot would no longer
-// see what it picks up. Only craft() uses windows, so any other one is closed at once.
+// see what it picks up. Only craft() and smelt() use windows, so any other one is closed at once.
 export function closeStrayWindows(bot) {
   bot.on("windowOpen", (window) => {
     if (!bot.crafting) bot.closeWindow(window);
@@ -655,8 +694,17 @@ export async function eat(bot) {
   if (bot.food >= 20) return "I'm not hungry.";
   const food = bestFood(bot);
   if (!food) throw new Error("I have nothing to eat.");
-  await bot.equip(food, "hand");
-  await bot.consume();
+  const held = bot.heldItem;
+  // One hand for both: no bite in the middle of a dig, no dig in the middle of a bite (digBlock).
+  for (let i = 0; i < 100 && bot.targetDigBlock; i++) await sleep(50);
+  bot.meal = bot.equip(food, "hand").then(() => bot.consume());
+  try {
+    await bot.meal;
+  } finally {
+    bot.meal = null;
+    const back = held && held.name !== food.name && bot.inventory.items().find((i) => i.type === held.type);
+    if (back) await bot.equip(back, "hand");
+  }
   return `Ate ${food.name}. Food ${bot.food}/20.`;
 }
 
@@ -688,10 +736,13 @@ export async function equipWeapon(bot) {
 // Reflexes that run on their own, outside the model: eating when hungry and, if the
 // rule card allows it, fighting monsters that come close. report() tells the hub.
 // Between two orders, by day, the bot looks after its house on its own (reinforce_home).
-const UPKEEP_RANGE = 160; // it comes home from its explorations to go on with it
+const UPKEEP_RANGE = 160;
+const AT_HOME = 48;
+const COME_BACK_MS = 3 * 60 * 1000; // from further away, it comes home for it now and then
 const UPKEEP_PAUSE_MS = 5 * 60 * 1000; // after a pass that failed
 export function startUpkeep(bot, { agent, reinforce, hide, report = () => {} }) {
   let pausedUntil = 0;
+  let lastPass = 0;
   // Stronger monsters while no order is running: hide now, not when the next card says so.
   const guard = setInterval(() => {
     if (bot.entity && agent.idle && outmatched(bot))
@@ -704,16 +755,18 @@ export function startUpkeep(bot, { agent, reinforce, hide, report = () => {} }) 
     const home = bot.home?.();
     if (!home || !bot.entity || !agent.idle || Date.now() < pausedUntil) return;
     const { x, y, z } = home.origin;
-    if (sensors(bot).danger || Math.hypot(bot.entity.position.x - x, bot.entity.position.y - y, bot.entity.position.z - z) > UPKEEP_RANGE) return;
+    const away = Math.hypot(bot.entity.position.x - x, bot.entity.position.y - y, bot.entity.position.z - z);
+    if (sensors(bot).danger || away > UPKEEP_RANGE || (away > AT_HOME && Date.now() - lastPass < COME_BACK_MS)) return;
     try {
       const done = await agent.takeTurn(reinforce);
       if (done) report(done);
-      else pausedUntil = Date.now() + 60000; // nothing to do: look again in a minute
+      lastPass = Date.now();
+      pausedUntil = lastPass + (done ? 4000 : 60000); // nothing to do: look again in a minute
     } catch (error) {
       pausedUntil = Date.now() + UPKEEP_PAUSE_MS;
       report(error.message);
     }
-  }, 5000);
+  }, 500); // often: a plan that never stops leaves the bot free only for a moment
   return () => {
     clearInterval(guard);
     clearInterval(timer);

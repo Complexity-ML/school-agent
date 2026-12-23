@@ -3,13 +3,15 @@
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { variants } from "./families.js";
-import { fromTheGround } from "./moves.js";
+import { fromTheGround, withTowers } from "./moves.js";
 import { Alarmed, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
 const NEAR = 32; // the bot can get there and dig in one trip
-const FAR = 128;
+const FAR = 160; // from the surface down to the deepest ores
+const DOWN = 24; // one leg of digging down
+const ABOVE = 8; // close enough on the map to dig down
 const LEG = 48; // one leg of exploration
 const LEGS = 3; // per card; the next one carries on in the same direction
 const LEG_MS = 45000;
@@ -32,6 +34,11 @@ export async function seek(bot, ids, what, shouldStop = () => false) {
     // A far block: one leg towards it. Nothing in sight: keep the same heading, turn when blocked.
     const to = seen && !bot.seekBlocked ? legTowards(from, seen) : heading(bot, from);
     try {
+      if (seen && Math.hypot(seen.x - from.x, seen.z - from.z) <= ABOVE) {
+        const y = Math.max(seen.y, from.y - DOWN);
+        await travel(bot, new goals.GoalNear(seen.x, y, seen.z, 3), `the ${what} I know below`, LEG_MS);
+        continue;
+      }
       await walkTo(bot, to.x, to.z, seen ? `the ${what} I see far away` : `new places, looking for ${what}`);
       bot.seekBlocked = false;
     } catch (error) {
@@ -80,6 +87,25 @@ export async function explore(bot, memory, shouldStop = () => false) {
     return `Explored a new place at ${Math.round(place.x)} ${Math.round(place.z)} (${known.reached.length + 1} so far). I see: ${seen.join(", ") || "nothing special"}.`;
   }
   throw new Error("The places around are out of reach (water, cliffs): I will try others next time.");
+}
+
+// Back up from a mine: straight up, on a pillar of what was dug on the way down.
+const LIFT = 12;
+export async function climbTo(bot, y) {
+  const { movements } = bot.pathfinder;
+  const usual = movements.scafoldingBlocks;
+  movements.scafoldingBlocks = ["dirt", "cobbled_deepslate", "cobblestone"].map((name) => bot.registry.itemsByName[name].id);
+  try {
+    await withTowers(bot, async () => {
+      while (bot.entity.position.y < y - 1) {
+        const { x, y: from, z } = bot.entity.position;
+        await travel(bot, new goals.GoalNear(x, Math.min(y, from + LIFT), z, 2), "the surface", LEG_MS);
+        if (bot.entity.position.y <= from) break;
+      }
+    });
+  } finally {
+    movements.scafoldingBlocks = usual;
+  }
 }
 
 // One stretch in the current direction, to come across something; turns when the way is blocked.

@@ -10,7 +10,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { botState, closeStrayWindows, serverReady, startReflexes, startUpkeep } from "./bot/survival.js";
+import { botState, closeStrayWindows, fixOreSpeeds, serverReady, startReflexes, startUpkeep, steadyTool } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
@@ -84,9 +84,11 @@ function connect() {
       const h = homes.get();
       return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth, height: h.built.height } : null;
     };
+    fixOreSpeeds(bot.registry);
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
     movements.canOpenDoors = true;
+    bot.pathfinder.bestHarvestTool = (block) => steadyTool(bot, block);
     walkThroughDoors(movements);
     tidyMoves(movements, bot.registry);
     avoidDeepWater(movements);

@@ -1,6 +1,9 @@
 // Generic names: "log", "planks" or "door" stand for any wood, so the same cards work in an oak
 // forest or a snowy spruce taiga. An exact name (oak_log) still means that wood only.
+// An ore is the same one in stone and, deeper, in deepslate.
+const ORES = ["coal", "iron", "copper", "gold", "diamond", "emerald", "lapis", "redstone"];
 const FAMILIES = {
+  ...Object.fromEntries(ORES.map((ore) => [`${ore}_ore`, new RegExp(`^(deepslate_)?${ore}_ore$`)])),
   log: /^(?!stripped_)\w+_log$|^(crimson|warped)_stem$/,
   planks: /_planks$/,
   door: /^(?!iron_|\w*copper_)\w+_door$/,

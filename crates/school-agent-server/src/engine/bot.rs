@@ -32,6 +32,7 @@ const ARGS: &[(&str, &[&str])] = &[
     ("take_shelter", &[]),
     ("explore", &[]),
     ("hunt", &["count"]),
+    ("smelt_item", &["item", "count"]),
     ("say", &["message"]),
     ("stop", &[]),
 ];

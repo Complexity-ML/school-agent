@@ -9,7 +9,8 @@ import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
 import { hunt } from "./hunt.js";
-import { explore, seek } from "./seek.js";
+import { climbTo, explore, seek } from "./seek.js";
+import { SMELTED, smelt } from "./smelt.js";
 import {
   canLeanOn,
   collectDrops,
@@ -20,12 +21,14 @@ import {
   gainedSince,
   hostilesNear,
   inventoryCounts,
+  lacksTool,
   placeWithRoom,
   DANGER_DISTANCE,
   outmatched,
   refuge,
   sensors,
   alarm,
+  bestFood,
   Alarmed,
   travel,
   waitFor,
@@ -56,6 +59,12 @@ export const TOOL_DEFINITIONS = [
     "craft_item",
     "Craft an item (for example planks, stick, crafting_table, wooden_pickaxe; planks means any wood). Uses, places or makes a crafting table when needed and says which ingredients are missing.",
     { item: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 64 } },
+    ["item"],
+  ),
+  fn(
+    "smelt_item",
+    "Smelt raw metal into ingots or cook meat, in the nearest furnace (it makes one if needed), with coal or wood it carries. About ten seconds each.",
+    { item: { type: "string", enum: SMELTED }, count: { type: "integer", minimum: 1, maximum: 16 } },
     ["item"],
   ),
   fn("eat", "Eat the best food in the inventory."),
@@ -102,6 +111,7 @@ export const FINISH_TOOL = fn(
 );
 
 const RADIUS = 32;
+const MINE = 12; // deeper than this below where it started, the bot comes back up when it is done
 
 // options.onProgress({ done, total, block }) reports building progress;
 // options.shouldStop() is checked between blocks.
@@ -300,7 +310,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     async dig_block({ block, count = 1 }) {
       const ids = blockIds(block);
+      const lacking = lacksTool(bot, bot.registry.blocks[ids[0]]);
+      if (lacking) throw new Error(lacking);
       const before = inventoryCounts(bot);
+      const ground = bot.entity.position.y;
       let done = 0;
       let reason = "";
       const skipped = new Set(); // blocks the bot could not get or break: try the next one, three at most
@@ -319,7 +332,12 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const problem = await equipFor(bot, target);
         if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
         try {
-          await travel(bot, new GoalBreak(target.position, bot.world), `the ${block} at ${spot}`, 20000);
+          await travel(
+            bot,
+            new GoalBreak(target.position, bot.world),
+            `the ${block} at ${spot}`,
+            20000 + 1500 * Math.abs(target.position.y - bot.entity.position.y),
+          );
           const gone = waitFor(bot, `blockUpdate:${target.position}`, (_old, now) => now?.type !== target.type, 4000);
           await digBlock(bot, target);
           // pong: the server confirms the block is gone
@@ -335,6 +353,14 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         }
         done++;
         await collectDrops(bot, target.position);
+      }
+      if (!alarmed && bot.entity.position.y < ground - MINE) {
+        try {
+          await climbTo(bot, ground);
+        } catch (error) {
+          if (error instanceof Alarmed) alarmed = alarm(bot) ?? error.message;
+          else reason = error.message;
+        }
       }
       if (alarmed) {
         const got = gainedSince(bot, before);
@@ -364,6 +390,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
           .replace(/^minecraft:/, ""),
         count,
       );
+    },
+
+    smelt_item({ item, count = 1 }) {
+      return smelt(bot, item, count, { home, shouldStop });
     },
 
     eat() {
@@ -408,7 +438,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         await travel(bot, new goals.GoalBlock(inside.x, inside.y, inside.z), "the inside of my house", 60000, { watch: false });
         await closeDoor(door);
       }
-      const recovering = () => sensors(bot).danger || (sensors(bot).health < RECOVERED && sensors(bot).enemyDistance < DANGER_DISTANCE);
+      // It leaves healed, not just when the monsters are out of sight, as long as staying does heal it.
+      const heals = () => bot.food >= 18 || Boolean(bestFood(bot));
+      const recovering = () => sensors(bot).danger || (sensors(bot).health < RECOVERED && (heals() || sensors(bot).enemyDistance < DANGER_DISTANCE));
       while (recovering() && Date.now() - started < SHELTER_MAX_MS && !shouldStop()) {
         const gaps = house ? 0 : await closeGaps(placed);
         await new Promise((r) => setTimeout(r, gaps ? 500 : 2000));
@@ -551,7 +583,19 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
   const { dig_block: gather, build_home: build, take_shelter: hide } = tools;
   // Out of breath: up to the air before anything else, or every action would stop at once.
-  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter", "explore", "hunt"]) {
+  for (const name of [
+    "go_to",
+    "come_to_player",
+    "dig_block",
+    "craft_item",
+    "smelt_item",
+    "build_home",
+    "build_plan",
+    "decorate_home",
+    "take_shelter",
+    "explore",
+    "hunt",
+  ]) {
     const work = tools[name];
     tools[name] = async (args) => {
       await surface(bot);

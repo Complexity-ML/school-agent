@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { alarm, digBlock, placeNearby, outmatched, travel, wantsToEat } from "../src/bot/survival.js";
+import { alarm, digBlock, eat, placeNearby, outmatched, travel, steadyTool, wantsToEat } from "../src/bot/survival.js";
 
 // A tiny world: a map of "x,y,z" -> block name, air everywhere else.
 function fakeBot(world, feet) {
@@ -347,4 +347,39 @@ test("wounded, it eats until its health can come back; unhurt, only when hungry"
   assert.equal(wantsToEat({ health: 3, food: 18 }), false);
   assert.equal(wantsToEat({ health: 20, food: 17 }), false);
   assert.equal(wantsToEat({ health: 20, food: 14 }), true);
+});
+
+test("the hand keeps its tool, unless another one is faster; never meat or a sword to dig", () => {
+  const item = (type, name) => ({ type, name });
+  const [meat, sword, pick, axe] = [item(1, "porkchop"), item(2, "stone_sword"), item(3, "stone_pickaxe"), item(4, "stone_axe")];
+  const bot = (heldItem) => ({ heldItem, entity: { effects: {} }, inventory: { items: () => [meat, sword, axe, pick] } });
+  const dirt = { digTime: () => 750 };
+  const stone = { digTime: (type) => (type === 3 ? 500 : 7500) };
+  assert.equal(steadyTool(bot(pick), dirt), pick);
+  assert.equal(steadyTool(bot(axe), stone), pick);
+  assert.notEqual(steadyTool(bot(meat), dirt), meat);
+});
+
+test("a bite puts the tool back in the hand", async () => {
+  const pick = { type: 3, name: "stone_pickaxe" };
+  const meat = { type: 1, name: "cooked_beef" };
+  const hand = [];
+  const bot = { food: 10, heldItem: pick, inventory: { items: () => [meat, pick] }, equip: async (i) => hand.push(i.name), consume: async () => {} };
+  await eat(bot);
+  assert.deepEqual(hand, ["cooked_beef", "stone_pickaxe"]);
+});
+
+test("too weak for the night: it stays in when its house is near, and works by day", () => {
+  const at = new Vec3(0, 64, 0);
+  const bot = { entity: { position: at }, entities: {}, health: 4, time: { timeOfDay: 18000 }, home: () => ({ origin: at, width: 5, depth: 5 }) };
+  assert.equal(outmatched(bot), true);
+  assert.match(alarm(bot), /too weak for the night/);
+  bot.time.timeOfDay = 1000;
+  assert.equal(outmatched(bot), false, "by day it goes and finds food");
+  bot.time.timeOfDay = 18000;
+  bot.health = 15;
+  assert.equal(outmatched(bot), false);
+  bot.health = 4;
+  bot.home = () => null;
+  assert.equal(outmatched(bot), false, "no house: staying outside would not help");
 });
