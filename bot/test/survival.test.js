@@ -139,3 +139,12 @@ test("a teleport now and then is not a pushback", async () => {
   arrive();
   await trip;
 });
+
+test("a block cell the bot partly stands in counts as occupied", async () => {
+  const { occupies } = await import("../src/bot/tools.js");
+  const feet = new Vec3(18.2, 68, 24.8); // its box reaches into z = 25
+  assert.ok(occupies(feet, new Vec3(18, 68, 25)));
+  assert.ok(occupies(feet, new Vec3(18, 69, 25)), "head height too");
+  assert.ok(!occupies(feet, new Vec3(18, 70, 25)));
+  assert.ok(!occupies(feet, new Vec3(16, 68, 25)));
+});
