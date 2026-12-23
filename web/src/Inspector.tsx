@@ -1,4 +1,4 @@
-import { deleteZone, cardQuota, quotaPatch, type ZoneActivity } from "./zones";
+import { deleteZone, cardQuota, type ZoneActivity } from "./zones";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDownIcon, PlayIcon, RotateCcwIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -259,14 +259,7 @@ export function CardInspector({
   const capability=source?.cards.find(c=>c.config.capabilityId===card.config.capabilityId);
   const paths = suggestions(cd, card);
   const quota = cardQuota(card);
-  const setQuota = (value: number) => {
-    if (!quota) return;
-    const change = quotaPatch(quota, value, [...cd.cards.values()]);
-    cd.transact(() => {
-      cd.patchCard(card.id, change.card);
-      for (const o of change.others) cd.patchCard(o.id, o.change);
-    });
-  };
+  const setQuota = (value: number) => cd.setQuota(card.id, value);
   const patch = (key: string, value: unknown) => cd.patchCard(card.id, { config: { ...card.config, [key]: value } });
   const color = (t: string) => catalog.portTypes.find((p) => p.id === t);
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;

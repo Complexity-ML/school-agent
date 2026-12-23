@@ -2,6 +2,7 @@
 // goes, then walk on to discover more of it.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { fromTheGround } from "./moves.js";
 import { Alarmed, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
@@ -22,10 +23,10 @@ const walkTo = (bot, x, z, what) => travel(bot, new goals.GoalNearXZ(x, z, 6), w
 
 // Walks until one of the blocks `ids` is within NEAR. True when it is; false after LEGS legs.
 export async function seek(bot, ids, what, shouldStop = () => false) {
-  const find = (maxDistance) => bot.findBlock({ matching: ids, maxDistance });
+  const find = (maxDistance) => bot.findBlocks({ matching: ids, maxDistance, count: 256 }).find((p) => fromTheGround(bot, p));
   for (let leg = 0; !find(NEAR); leg++) {
     if (leg === LEGS || shouldStop()) return false;
-    const seen = find(FAR)?.position;
+    const seen = find(FAR);
     const from = bot.entity.position;
     // A far block: one leg towards it. Nothing in sight: keep the same heading, turn when blocked.
     const to = seen && !bot.seekBlocked ? legTowards(from, seen) : heading(bot, from);

@@ -15,6 +15,7 @@ import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { HomeStore, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
+import { tidyMoves } from "./bot/moves.js";
 import { startOverlay } from "./bot/overlay.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
@@ -82,6 +83,7 @@ function connect() {
     // Doors are walked through, never dug: digging one would wreck the house's door.
     movements.canOpenDoors = true;
     walkThroughDoors(movements);
+    tidyMoves(movements, bot.registry);
     release.push(closeDoorsBehind(bot));
     closeStrayWindows(bot);
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);

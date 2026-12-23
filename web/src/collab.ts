@@ -4,10 +4,15 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { wsBase } from "./api";
+import { CARD, cardQuota, contains, makeRoom, quotaPatch, zoneAt } from "./zones";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { Wire } from "./types/generated/Wire";
 import type { Zone } from "./types/generated/Zone";
 import type { BoundsState } from "./types/generated/BoundsState";
+
+const CARD_MARGIN = 24;
+const ZONE_HEAD = 50;
+const cardCenter = (c: CardInstance) => ({ x: c.x + CARD.width / 2, y: c.y + 35 });
 
 export type CardLive = { status: string; message: string; runId: string; at: number; sample?: unknown };
 export type WireLive = { fields?: string[]; runId: string; at: number; items: number; count: number; sample?: unknown };
@@ -97,6 +102,18 @@ export class CanvasDoc {
     if (z) this.zones.set(id, { ...z, ...patch });
   }
 
+  /** Change la quantité visée par une Condition (règle, libellé, et taille de la maison si c'est son quota). */
+  setQuota(id: string, value: number) {
+    const card = this.cards.get(id);
+    const quota = card && cardQuota(card);
+    if (!quota) return;
+    const change = quotaPatch(quota, value, [...this.cards.values()]);
+    this.transact(() => {
+      this.patchCard(id, change.card);
+      for (const o of change.others) this.patchCard(o.id, o.change);
+    });
+  }
+
   removeCard(id: string) {
     this.transact(() => {
       this.cards.delete(id);
@@ -127,6 +144,58 @@ export class CanvasDoc {
         for (const { id: z, listenTo, entryCard } of listeners) this.patchZone(z, { listenTo, entryCard });
       });
     return { cards: cards.length, restore };
+  }
+
+  private moveTo(card: CardInstance, zoneId: string | undefined) {
+    if (card.zoneId === zoneId) return;
+    if (card.zoneId && this.zones.get(card.zoneId)?.entryCard === card.id) this.patchZone(card.zoneId, { entryCard: "" });
+    this.patchCard(card.id, { zoneId });
+  }
+
+  /** Rattache la carte à la zone où elle se trouve ; le cadre s'agrandit pour la contenir en entier. */
+  settleCard(id: string) {
+    const card = this.cards.get(id);
+    if (!card) return;
+    const zone = zoneAt(this.zones.values(), cardCenter(card));
+    this.moveTo(card, zone?.id);
+    if (!zone) return;
+    const x = Math.min(zone.x, card.x - CARD_MARGIN);
+    const y = Math.min(zone.y, card.y - ZONE_HEAD);
+    const right = Math.max(zone.x + zone.width, card.x + CARD.width + CARD_MARGIN);
+    const bottom = Math.max(zone.y + zone.height, card.y + CARD.height + CARD_MARGIN);
+    if (x === zone.x && y === zone.y && right === zone.x + zone.width && bottom === zone.y + zone.height) return;
+    this.patchZone(zone.id, { x, y, width: right - x, height: bottom - y });
+    this.clearAround(zone.id);
+  }
+
+  /** La zone prend les cartes dans son cadre et lâche celles qui en sont sorties. `onlyFree` : elle ne prend que les cartes libres. */
+  claimCards(id: string, onlyFree = false) {
+    const zone = this.zones.get(id);
+    if (!zone) return;
+    const inside = [...this.cards.values()].filter((c) => contains(zone, cardCenter(c)) && (!onlyFree || !c.zoneId || c.zoneId === id));
+    const kept = new Set(inside.map((c) => c.id));
+    for (const c of [...this.cards.values()]) {
+      if (kept.has(c.id)) this.moveTo(c, id);
+      else if (c.zoneId === id) this.moveTo(c, undefined);
+    }
+    for (const c of inside) this.settleCard(c.id);
+    this.clearAround(id);
+  }
+
+  /** Écarte les autres zones (avec leurs cartes) et les cartes libres : deux zones ne se chevauchent jamais. */
+  private clearAround(id: string) {
+    const zone = this.zones.get(id);
+    if (!zone) return;
+    const free = [...this.cards.values()].filter((c) => !c.zoneId).map((c) => ({ id: c.id, x: c.x, y: c.y, ...CARD }));
+    const moves = makeRoom(zone, [...[...this.zones.values()].filter((z) => z.id !== id), ...free]);
+    for (const c of [...this.cards.values()]) {
+      const m = moves.get(c.zoneId || c.id);
+      if (m) this.patchCard(c.id, { x: c.x + m.dx, y: c.y + m.dy });
+    }
+    for (const [z, m] of moves) {
+      const other = this.zones.get(z);
+      if (other) this.patchZone(z, { x: other.x + m.dx, y: other.y + m.dy });
+    }
   }
 
   /** Enlève seulement le cadre : les cartes restent, hors zone. */

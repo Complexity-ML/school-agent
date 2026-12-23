@@ -344,7 +344,7 @@ out(quality::decide(&self.state,uuid(&a.project_id,"project_id")?,uuid(&a.review
         if !matches!(p.role.as_deref(),Some("owner"|"admin"|"editor")){return Err("Lecture seule".into())}
         let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
         let palette=environments::palette::for_project(&self.state.db,p.id).await.map_err(|e|e.to_string())?;
-        out(room.with_doc(|doc|crate::canvas_edit::add_objective(doc,p.beta_bounded,&palette,&a.objective,a.zone.as_deref()))?)
+        out(room.with_doc(|doc|crate::canvas_edit::add_objective(doc,p.beta_bounded,&palette,&a.objective,a.zone.as_deref().map_or(crate::canvas_edit::Place::Theme,crate::canvas_edit::Place::Zone)))?)
     }
 
     #[tool(description = "Liste les services de l’instance (bases de données, emails, fichiers, applications…), même sans projet. Métadonnées uniquement.", annotations(read_only_hint = true, open_world_hint = false))]

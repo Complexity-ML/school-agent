@@ -1,13 +1,13 @@
 import { memo } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
-import { SquareIcon } from "lucide-react";
+import { MinusIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Catalog } from "./api";
 import { FAMILY_COLOR, Icon, operationIcon } from "./icons";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
 import type { PortSpec } from "./types/generated/PortSpec";
-import type { ZoneActivity } from "./zones";
+import { cardQuota, type ZoneActivity } from "./zones";
 import type { Zone } from "./types/generated/Zone";
 import type { BoundsLive, CardLive } from "./collab";
 import { t } from "@/i18n";
@@ -19,6 +19,7 @@ export type CardNodeData = {
   live?: CardLive;
   bounds?: BoundsLive;
   onDecide?: (cardId: string, runId: string, approved: boolean) => void;
+  onQuota?: (cardId: string, value: number) => void;
 };
 export type ZoneNodeData = {
   zone: Zone;
@@ -74,7 +75,8 @@ const isTool = (p: PortSpec) => p.port_type === "tool";
 const colorOf = (ports: Catalog["portTypes"], t: string) => ports.find((p) => p.id === t)?.color ?? "#888";
 
 export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
-  const { card, kind, portColor, live, bounds, onDecide } = data;
+  const { card, kind, portColor, live, bounds, onDecide, onQuota } = data;
+  const quota = onQuota && cardQuota(card);
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
   const fam = op?.color ?? FAMILY_COLOR[kind.family] ?? "#5E6068";
   const inputs = kind.inputs.filter((p) => !isTool(p));
@@ -98,6 +100,13 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
         )}
       </div>
       {kind.beta && <span className="beta-tag corner">{t("bêta")}</span>}
+      {quota && (
+        <div className="nodrag mt-1.5 flex items-center gap-1.5 pl-9 text-xs" role="group" aria-label={t("Quantité visée")}>
+          <Button size="icon-xs" variant="outline" aria-label={t("Moins")} onClick={() => onQuota(card.id, quota.value - 1)}><MinusIcon /></Button>
+          <strong className="min-w-6 text-center tabular-nums">{quota.value}</strong>
+          <Button size="icon-xs" variant="outline" aria-label={t("Plus")} onClick={() => onQuota(card.id, quota.value + 1)}><PlusIcon /></Button>
+        </div>
+      )}
       {kind.id === "bounds" && <BoundsView card={card} bounds={bounds} />}
       {live && (
         <div className={`card-status ${status}`} title={t(live.message)}>

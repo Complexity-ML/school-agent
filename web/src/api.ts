@@ -10,7 +10,7 @@ export type Catalog = {
   /** Objectifs Minecraft prédéfinis : une zone toute faite (Condition puis actions). */
   objectives: Objective[];
 };
-export type Objective = { id: string; label: string; description: string; rule: string };
+export type Objective = { id: string; label: string; description: string; rule: string; steps: [kind: string, config: unknown][] };
 
 export type Role = "owner" | "admin" | "editor" | "reader";
 export type Team = {id:string; name:string; role:Role; members:{email:string; role:Role}[]};
@@ -78,7 +78,7 @@ export type ChatReply = { ok: boolean; reply: string; added: number; zone?: stri
 export type BotEvent = { time: string; order?: number; type: string; who?: string; text: string };
 export const api = {
   chat: (id: string, text: string, mode: "act" | "program") => send<ChatReply>(`/api/projects/${id}/chat`, "POST", { text, mode }),
-  addObjective: (id: string, objective: string, zone?: string) => send<{ zone: string }>(`/api/projects/${id}/objectives`, "POST", { objective, zone }),
+  addObjective: (id: string, objective: string, where: { zone?: string; at?: { x: number; y: number } }) => send<{ zone: string }>(`/api/projects/${id}/objectives`, "POST", { objective, ...where }),
   botActivity: (id: string) => send<{ events: BotEvent[] }>(`/api/projects/${id}/bot/activity`, "GET"),
   palette:(id:string)=>send<Palette>("/api/projects/"+id+"/palette","GET"),
   hook:(id:string,card:string)=>send<{url:string|null}>(`/api/projects/${id}/hooks/${encodeURIComponent(card)}`,"GET"),

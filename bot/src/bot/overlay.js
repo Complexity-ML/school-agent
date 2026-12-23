@@ -1,4 +1,4 @@
-// The sensors, drawn in the bot's cameras: a breadcrumb trail of where it walked (yellow), a box on
+// The sensors, drawn in the bot's cameras: the path walked on the current trip (yellow), a box on
 // where it is going (cyan), its house (green) and the monsters it sees (red points). Read-only: the
 // overlay never acts, it shows what the bot perceives so a student can follow and debug its moves.
 import { ENEMY_RADIUS, hostilesNear } from "./survival.js";
@@ -48,7 +48,8 @@ export function startOverlay(bot, viewers, intervalMs = 1000) {
   const sent = new Map();
   const timer = setInterval(() => {
     if (!bot.entity?.position) return;
-    trail = stepTrail(trail, bot.entity.position);
+    // The trail shows the trip in progress; it goes away once the bot has arrived.
+    trail = bot.lastTrip?.status === "moving" ? stepTrail(trail, bot.entity.position) : [];
     const shapes = overlayShapes(bot, trail);
     const now = new Set(shapes.map((s) => s.id));
     for (const s of shapes) {

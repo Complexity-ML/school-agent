@@ -43,7 +43,7 @@ import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
 import type { Wire } from "./types/generated/Wire";
 import type { WireCheck } from "./types/generated/WireCheck";
-import { deleteZone, freeSpot, groupColumns, subscriptions, zoneActivity, zoneAt } from "./zones";
+import { boxFrom, CARD, deleteZone, groupColumns, subscriptions, zoneActivity, zoneAt, type Box } from "./zones";
 import { t } from "@/i18n";
 
 /** En dessous de ce zoom, le canevas passe au niveau « Zones ». */
@@ -82,6 +82,16 @@ function removedKind(id: string, wires: Wire[]): CardKind {
 const edgeTypes = { typed: TypedEdgeView };
 
 type AnyNode = CardNode | ZoneNode;
+
+type Dragged = { zone: true } | { card: string; source?: SourceCard } | { objective: Catalog["objectives"][number] };
+/** Place d'un élément dont le pointeur tient le milieu. */
+const cardAt = (p: { x: number; y: number }) => ({ x: Math.round(p.x - CARD.width / 2), y: Math.round(p.y - 35) });
+/** Cadre de la zone qu'un objectif crée quand on le lâche dans le vide : une ligne de cartes. */
+const objectiveBox = (o: Catalog["objectives"][number], p: { x: number; y: number }): Box => {
+  const width = 260 * o.steps.length + CARD.width + 48;
+  return { x: Math.round(p.x - width / 2), y: Math.round(p.y - 130), width, height: 262 };
+};
+const zoneBox = (p: { x: number; y: number }): Box => ({ x: Math.round(p.x - 260), y: Math.round(p.y - 130), width: 520, height: 260 });
 
 export function Editor({ projectId }: { projectId: string }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -242,7 +252,10 @@ function Canvas({
 
   const onZoneResize = useCallback(
     (id: string, r: { x: number; y: number; width: number; height: number }) =>
-      cd.patchZone(id, { x: r.x, y: r.y, width: r.width, height: r.height }),
+      cd.transact(() => {
+        cd.patchZone(id, { x: r.x, y: r.y, width: r.width, height: r.height });
+        cd.claimCards(id);
+      }),
     [cd],
   );
 
@@ -286,6 +299,7 @@ function Canvas({
               live: (live[`card:${c.id}`] ?? undefined) as CardLive | undefined,
               bounds: (live[`bounds:${c.id}`] ?? undefined) as BoundsLive | undefined,
               onDecide: readonly ? undefined : decide,
+              onQuota: readonly ? undefined : (id: string, n: number) => cd.setQuota(id, n),
             },
           },
         ];
@@ -388,21 +402,16 @@ function Canvas({
     [cd],
   );
 
-  // Une carte lâchée dans une zone en devient membre.
+  // Le cadre fait foi : une carte lâchée dans une zone en devient membre, une carte sortie la quitte,
+  // et une zone posée sur des cartes libres les prend.
   const onNodeDragStop = useCallback(
-    (_: unknown, node: Node) => {
-      if (node.type !== "card") return;
-      const w = node.measured?.width ?? 200;
-      const h = node.measured?.height ?? 70;
-      const cx = node.position.x + w / 2;
-      const cy = node.position.y + h / 2;
-      const zone = Array.from(cd.zones.values()).find((z) => cx >= z.x && cx <= z.x + z.width && cy >= z.y && cy <= z.y + z.height);
-      const card = cd.cards.get(node.id);
-      if (card && card.zoneId !== zone?.id) {
-        if (card.zoneId && cd.zones.get(card.zoneId)?.entryCard === card.id) cd.patchZone(card.zoneId,{entryCard:""});
-        cd.patchCard(node.id, { zoneId: zone?.id });
-      }
-    },
+    (_: unknown, node: Node, moved: Node[]) =>
+      cd.transact(() => {
+        for (const n of moved.length ? moved : [node]) {
+          if (cd.zones.has(n.id)) cd.claimCards(n.id, true);
+          else cd.settleCard(n.id);
+        }
+      }),
     [cd],
   );
 
@@ -485,60 +494,117 @@ function Canvas({
       const b = rf.flowToScreenPosition({ x: box.x + box.width, y: box.y + box.height });
       if (a.x < r.left || a.y < r.top || b.x > r.right || b.y > r.bottom) rf.setCenter(box.x + box.width / 2, box.y + box.height / 2, { zoom: rf.getZoom(), duration: 300 });
     });
-  const CARD = { width: 210, height: 110 };
   const addCard = (kindId: string, source?: SourceCard, drop?: { x: number; y: number }) => {
     const kind = kindOf(kindId)!;
     const id = newId("c");
     const all = Array.from(cd.cards.values());
     const near = selectedCard && cd.cards.get(selectedCard.id);
     const p = drop ?? viewCenter();
-    let at = !drop && near ? { x: near.x + 260, y: near.y } : { x: Math.round(p.x - CARD.width / 2), y: Math.round(p.y - 35) };
+    let at = !drop && near ? { x: near.x + 260, y: near.y } : cardAt(p);
     // Au clic, la carte glisse vers la droite jusqu'à une place libre.
     if (!drop) while (all.some((c) => Math.abs(c.x - at.x) < CARD.width + 20 && Math.abs(c.y - at.y) < CARD.height)) at = { ...at, x: at.x + 260 };
-    const zone = (!drop && near?.zoneId && cd.zones.get(near.zoneId)) || zoneAt(cd.zones.values(), { x: at.x + CARD.width / 2, y: at.y + 35 });
     cd.transact(() => {
-      cd.cards.set(id, { id, kind: kindId, label: source?.label ?? kind.label, ...at, config: source?.config ?? localDefaults(kind), zoneId: zone?.id });
-      // La zone s'agrandit pour contenir sa nouvelle carte.
-      if (zone) cd.patchZone(zone.id, { width: Math.max(zone.width, at.x + CARD.width + 24 - zone.x), height: Math.max(zone.height, at.y + CARD.height + 24 - zone.y) });
+      cd.cards.set(id, { id, kind: kindId, label: source?.label ?? kind.label, ...at, config: source?.config ?? localDefaults(kind), zoneId: drop ? undefined : near?.zoneId });
+      cd.settleCard(id);
     });
     reveal(id, { ...at, ...CARD });
   };
-  const addZone = (drop?: { x: number; y: number }) => {
-    const p = drop ?? viewCenter();
+  /** Crée la zone exactement dans ce cadre, avec les cartes qui s'y trouvent. */
+  const addZone = (box: Box) => {
     const id = newId("z");
-    const box = freeSpot({ x: Math.round(p.x - 260), y: Math.round(p.y - 130), width: 520, height: 260 }, Array.from(cd.zones.values()));
-    cd.zones.set(id, { id, label: t("Nouvelle zone"), ...box, color: "#F1EFE8" });
+    cd.transact(() => {
+      cd.zones.set(id, { id, label: t("Nouvelle zone"), ...box, color: "#F1EFE8" });
+      cd.claimCards(id);
+    });
     reveal(id, box);
   };
-  /** Dans la zone lâchée ou sélectionnée, sinon dans celle de son thème. */
-  const addObjective = (o: Catalog["objectives"][number], zone?: string) =>
-    api.addObjective(project.id, o.id, zone).then(() => toast.success(t("Objectif « {0} » ajouté", t(o.label))), fail);
+  // Dessin d'une zone : le bouton « Zone » arme le crayon, un tracé sur le canevas fixe le cadre.
+  const [drawing, setDrawing] = useState(false);
+  useEffect(() => {
+    if (!drawing) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (setDrawing(false), setGhost(null));
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [drawing]);
+  const pen = useRef<{ x: number; y: number } | null>(null);
+  const flowPoint = (e: React.PointerEvent) => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+  const startZone = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pen.current = flowPoint(e);
+  };
+  const drawZone = (e: React.PointerEvent) => {
+    if (pen.current) setGhost({ label: t("Nouvelle zone"), zone: true, box: boxFrom(pen.current, flowPoint(e)) });
+  };
+  const endZone = (e: React.PointerEvent) => {
+    if (!pen.current) return;
+    const box = boxFrom(pen.current, flowPoint(e));
+    // Un clic sans tracé pose un cadre de taille courante, centré sur le pointeur.
+    addZone(box.width < 40 && box.height < 40 ? zoneBox(pen.current) : { ...box, width: Math.max(box.width, 200), height: Math.max(box.height, 140) });
+    pen.current = null;
+    setGhost(null);
+    setDrawing(false);
+  };
+  /** Dans la zone donnée, sinon dans une nouvelle zone à cet endroit, sinon dans la zone de son thème. */
+  const addObjective = (o: Catalog["objectives"][number], where: { zone?: string; at?: { x: number; y: number } }) =>
+    api.addObjective(project.id, o.id, where).then(() => toast.success(t("Objectif « {0} » ajouté", t(o.label))), fail);
 
-  type Dragged = { zone: true } | { card: string; source?: SourceCard } | { objective: string };
-  const DRAG = "application/x-school-agent";
-  const draggable = (item: Dragged) => ({
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => {
-      e.dataTransfer.setData(DRAG, JSON.stringify(item));
-      e.dataTransfer.effectAllowed = "copy";
+  // Glisser depuis la palette, à la souris : un aperçu à l'échelle suit le pointeur et montre la place
+  // exacte où l'élément sera posé. Un simple clic (sans bouger) l'ajoute dans la vue. Échap annule.
+  const [ghost, setGhost] = useState<{ label: string; zone: boolean; box: Box } | null>(null);
+  /** Zone qui recevra ce qu'on est en train de déplacer. */
+  const [host, setHost] = useState<Box>();
+  const dragged = useRef(false);
+  const place = (item: Dragged, p: { x: number; y: number }): Box =>
+    "zone" in item ? zoneBox(p) : "objective" in item && !zoneAt(cd.zones.values(), p) ? objectiveBox(item.objective, p) : { ...cardAt(p), ...CARD };
+  const drop = (item: Dragged, p: { x: number; y: number }) => {
+    if ("zone" in item) return addZone(zoneBox(p));
+    if ("card" in item) return addCard(item.card, item.source, p);
+    const zone = zoneAt(cd.zones.values(), p);
+    const { x, y } = objectiveBox(item.objective, p);
+    void addObjective(item.objective, zone ? { zone: zone.id } : { at: { x, y } });
+  };
+  const draggable = (item: Dragged, label: string) => ({
+    onPointerDown: (down: React.PointerEvent) => {
+      dragged.current = false;
+      if (readonly || down.button !== 0 || down.pointerType === "touch") return;
+      const over = (e: PointerEvent) => {
+        const r = wrapper.current!.getBoundingClientRect();
+        return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+      };
+      const at = (e: PointerEvent) => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const move = (e: PointerEvent) => {
+        if (!dragged.current && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+        dragged.current = true;
+        const inside = over(e);
+        setHost(inside && !("zone" in item) ? zoneAt(cd.zones.values(), at(e)) : undefined);
+        const box = place(item, at(e));
+        setGhost(inside ? { label, zone: box.width > CARD.width, box } : null);
+      };
+      const end = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", end);
+        window.removeEventListener("keydown", key);
+        setGhost(null);
+        setHost(undefined);
+      };
+      const up = (e: PointerEvent) => {
+        end();
+        if (dragged.current && over(e)) drop(item, at(e));
+      };
+      const key = (e: KeyboardEvent) => e.key === "Escape" && end();
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", end);
+      window.addEventListener("keydown", key);
+    },
+    // Le clic qui suit un glisser-déposer n'ajoute pas un second élément.
+    onClickCapture: (e: React.MouseEvent) => {
+      if (dragged.current) e.stopPropagation();
+      dragged.current = false;
     },
   });
-  const onDragOver = (e: React.DragEvent) => {
-    if (readonly || !e.dataTransfer.types.includes(DRAG)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
-  const onDrop = (e: React.DragEvent) => {
-    const data = e.dataTransfer.getData(DRAG);
-    if (readonly || !data) return;
-    e.preventDefault();
-    const item = JSON.parse(data) as Dragged;
-    const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    if ("zone" in item) return addZone(p);
-    if ("card" in item) return addCard(item.card, item.source, p);
-    const o = catalog.objectives.find((o) => o.id === item.objective);
-    if (o) void addObjective(o, zoneAt(cd.zones.values(), p)?.id);
-  };
 
   const organize = () => {
     if (cd.zones.size || !cd.cards.size) return;
@@ -660,7 +726,7 @@ function Canvas({
         {!readonly && (
           <aside className="flex w-56 shrink-0 flex-col border-r bg-sidebar">
             <div className="grid gap-1.5 border-b p-2">
-              <Button variant="outline" size="sm" onClick={() => addZone()} {...draggable({ zone: true })} className="justify-start">
+              <Button variant={drawing ? "default" : "outline"} size="sm" aria-pressed={drawing} onClick={() => setDrawing((d) => !d)} {...draggable({ zone: true }, t("Nouvelle zone"))} className="justify-start" title={t("Dessinez un cadre sur le canevas : les cartes dedans lui appartiennent")}>
                 <PlusIcon />{t(" Zone")}</Button>
               {!zones.length && cards.length > 0 && (
                 <Button variant="outline" size="sm" onClick={organize} className="justify-start" title={t("Regrouper les cartes en place, sans modifier les fils")}>
@@ -681,7 +747,7 @@ function Canvas({
                   <div className="flex items-center gap-1.5 px-2 pt-2 text-xs font-semibold"><Icon name={serviceIcon(source.kind)} size={13}/>{source.name}</div>
                   {source.error && <p className="p-2 text-xs text-destructive">{source.error}</p>}
                   {source.cards.filter(c=>matches(c.label+" "+source.name)).slice(0,100).map(c=>
-                    <Button key={c.config.capabilityId} disabled={!c.kind} variant="ghost" className="h-auto w-full justify-start px-2 py-2" onClick={()=>addCard(c.kind,c)} {...draggable({ card: c.kind, source: c })} title={c.config.capabilityId}>
+                    <Button key={c.config.capabilityId} disabled={!c.kind} variant="ghost" className="h-auto w-full justify-start px-2 py-2" onClick={()=>addCard(c.kind,c)} {...draggable({ card: c.kind, source: c }, c.label)} title={c.config.capabilityId}>
                       <span className="card-icon" style={{background:operationIcon(c.config.capabilityId,c.access).color}}><Icon name={operationIcon(c.config.capabilityId,c.access).icon} size={12} color="#fff"/></span><span className="min-w-0 text-left"><span className="block truncate">{c.label}</span>
                       <span className="block truncate text-[11px] font-normal text-muted-foreground">{c.kind==="source_event"&&!palette.inbound?t("Événement · test manuel"):c.mode}</span></span>
                     </Button>)}
@@ -700,8 +766,8 @@ function Canvas({
                           size="sm"
                           className="w-full justify-start font-normal"
                           title={t("{0} Règle : {1}", t(o.description), o.rule)}
-                          onClick={() => addObjective(o, selectedZone?.id)}
-                          {...draggable({ objective: o.id })}
+                          onClick={() => addObjective(o, { zone: selectedZone?.id })}
+                          {...draggable({ objective: o }, t(o.label))}
                         >
                           <span className="card-icon" style={{ background: FAMILY_COLOR.minecraft }}>
                             <FlagIcon size={12} color="#fff" />
@@ -727,7 +793,7 @@ function Canvas({
                             size="sm"
                             className="w-full justify-start font-normal"
                             onClick={() => addCard(c.id)}
-                            {...draggable({ card: c.id })}
+                            {...draggable({ card: c.id }, t(c.label))}
                             title={t(c.description)}
                           >
                             <span className="card-icon" style={{ background: FAMILY_COLOR[c.family] }}>
@@ -751,7 +817,15 @@ function Canvas({
           </aside>
         )}
 
-        <div className="flow relative flex-1" ref={wrapper} onDragOver={onDragOver} onDrop={onDrop} onPointerMove={onPointerMove} onPointerLeave={() => cd.setCursor(null)}>
+        <div className="flow relative flex-1" ref={wrapper} onPointerMove={onPointerMove} onPointerLeave={() => cd.setCursor(null)}>
+          {ghost && (
+            <div
+              className={`pointer-events-none fixed z-50 rounded-xl border-2 border-dashed border-foreground/60 bg-foreground/10 px-3 py-2 text-xs font-semibold ${ghost.zone ? "" : "flex items-center"}`}
+              style={{ left: rf.flowToScreenPosition(ghost.box).x, top: rf.flowToScreenPosition(ghost.box).y, width: ghost.box.width * rf.getZoom(), height: (ghost.zone ? ghost.box.height : 70) * rf.getZoom() }}
+            >
+              <span className="truncate">{ghost.label}</span>
+            </div>
+          )}
           <ReactFlow<AnyNode, TypedEdge>
             nodes={nodes}
             edges={edges}
@@ -762,7 +836,11 @@ function Canvas({
             elementsSelectable={!readonly}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
-            onNodeDragStop={onNodeDragStop}
+            onNodeDrag={(_, n) => setHost(n.type === "card" ? zoneAt(cd.zones.values(), { x: n.position.x + CARD.width / 2, y: n.position.y + 35 }) : undefined)}
+            onNodeDragStop={(e, n, all) => {
+              setHost(undefined);
+              onNodeDragStop(e, n, all);
+            }}
             onConnect={readonly ? undefined : onConnect}
             fitView
             // À l'ouverture on reste au niveau Cartes, même si tout ne tient pas à l'écran.
@@ -783,6 +861,12 @@ function Canvas({
               nodeColor={(n) => (n.type === "zone" ? (dark ? "#27272a" : (n as ZoneNode).data.zone.color) : dark ? "#a1a1aa" : "#27272a")}
             />
             <ViewportPortal>
+              {host && (
+                <div
+                  className="pointer-events-none absolute rounded-2xl border-2 border-emerald-500 bg-emerald-500/10"
+                  style={{ transform: `translate(${host.x}px, ${host.y}px)`, width: host.width, height: host.height }}
+                />
+              )}
               {peers
                 .filter((p) => p.cursor)
                 .map((p) => (
@@ -795,6 +879,13 @@ function Canvas({
                 ))}
             </ViewportPortal>
           </ReactFlow>
+          {drawing && (
+            <div className="absolute inset-0 z-20 cursor-crosshair touch-none" onPointerDown={startZone} onPointerMove={drawZone} onPointerUp={endZone}>
+              <p className="pointer-events-none absolute top-3 left-3 rounded-md border bg-background px-3 py-1.5 text-xs shadow">
+                {t("Dessinez la zone autour des cartes à regrouper · Échap pour annuler")}
+              </p>
+            </div>
+          )}
           <BotCamera projectId={project.id} readonly={readonly} />
           {cards.length === 0 && zones.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center text-sm text-muted-foreground">

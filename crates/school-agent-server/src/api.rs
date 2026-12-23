@@ -198,6 +198,14 @@ struct ObjectiveBody {
     objective: String,
     /// Zone choisie ; par défaut, celle de son thème.
     zone: Option<String>,
+    /// Endroit où créer sa zone, quand il est lâché dans le vide.
+    at: Option<Spot>,
+}
+
+#[derive(serde::Deserialize)]
+struct Spot {
+    x: f64,
+    y: f64,
 }
 
 /// Pose un objectif Minecraft prédéfini (palette « Objectifs ») dans sa zone, à la suite du dernier.
@@ -205,8 +213,13 @@ async fn add_objective(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b):
     let p = require_project(&s, id).await?;
     let palette = crate::environments::palette::for_project(&s.db, id).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let room = s.rooms.get(id).await?;
+    let place = match (&b.zone, &b.at) {
+        (Some(zone), _) => crate::canvas_edit::Place::Zone(zone),
+        (None, Some(at)) => crate::canvas_edit::Place::At(at.x, at.y),
+        (None, None) => crate::canvas_edit::Place::Theme,
+    };
     let result = room
-        .with_doc(|doc| crate::canvas_edit::add_objective(doc, p.beta_bounded, &palette, &b.objective, b.zone.as_deref()))
+        .with_doc(|doc| crate::canvas_edit::add_objective(doc, p.beta_bounded, &palette, &b.objective, place))
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(result))
 }

@@ -5,6 +5,7 @@ import { Vec3 } from "vec3";
 import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
+import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { seek } from "./seek.js";
 import {
   canLeanOn,
@@ -21,6 +22,7 @@ import {
   alarm,
   Alarmed,
   travel,
+  untilNight,
   waitFor,
 } from "./survival.js";
 
@@ -110,7 +112,8 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
   // Places `blocks` from `origin`: bottom layer first, far side first. Cells in `clear` are dug out
   // first. With `partial`, runs out of materials quietly and reports how many are missing.
-  async function buildAt(origin, blocks, { clear = [], partial = false } = {}) {
+  const buildAt = (...args) => withTowers(bot, () => placeAll(...args));
+  async function placeAll(origin, blocks, { clear = [], partial = false } = {}) {
     const creative = bot.game?.gameMode === "creative";
     let placed = 0;
     let missing = 0;
@@ -204,7 +207,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     if (!isA(bot.blockAt(at)?.name, "door")) throw new Error("the server did not keep the door");
   }
 
-  return {
+  const tools = {
     look_around() {
       const p = bot.entity.position.floored();
       const players = Object.values(bot.players)
@@ -263,7 +266,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       let alarmed = null;
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
-        const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
+        const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 256 })).find(
+          (p) => !skipped.has(p.toString()) && fromTheGround(bot, p),
+        );
         if (!spot) {
           // None left around: go and look further, unless some are there but out of reach.
           if (!skipped.size && (await seek(bot, ids, block, shouldStop))) continue;
@@ -273,7 +278,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const problem = await equipFor(bot, target);
         if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
         try {
-          await travel(bot, new goals.GoalLookAtBlock(target.position, bot.world), `the ${block} at ${spot}`, 20000);
+          await travel(bot, new GoalBreak(target.position, bot.world), `the ${block} at ${spot}`, 20000);
           const gone = waitFor(bot, `blockUpdate:${target.position}`, (_old, now) => now?.type !== target.type, 4000);
           await digBlock(bot, target);
           // pong: the server confirms the block is gone
@@ -412,6 +417,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return "Said it.";
     },
   };
+
+  for (const name of ["dig_block", "build_home", "build_plan"]) {
+    const work = tools[name];
+    tools[name] = (args) =>
+      untilNight(
+        bot,
+        () => work(args),
+        () => (shouldStop() ? "Night has fallen." : tools.take_shelter()),
+      );
+  }
+  return tools;
 }
 
 // Blocks at arm's height first: the nearest log is often the top of a tree whose trunk is gone,
@@ -424,7 +440,6 @@ export function reachableFirst(bot, spots) {
 
 // Ground under a footprint: the most common height of the natural surface (the house material,
 // leaves and logs do not count, so an unfinished house or a tree does not lift the floor).
-const isTree = (name) => name.endsWith("_leaves") || isA(name, "log");
 const NOT_GROUND = new Set(["air", "cave_air", "water", "lava", "short_grass", "tall_grass", "snow"]);
 export function groundLevel(bot, origin, size, material) {
   const heights = new Map();

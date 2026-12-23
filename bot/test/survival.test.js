@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { digBlock, placeNearby, travel } from "../src/bot/survival.js";
+import { alarm, digBlock, placeNearby, travel, untilNight } from "../src/bot/survival.js";
 
 // A tiny world: a map of "x,y,z" -> block name, air everywhere else.
 function fakeBot(world, feet) {
@@ -265,4 +265,24 @@ test("a window opened by accident is closed at once, not the one used to craft",
   bot.crafting = true;
   bot.emit("windowOpen", { id: 2 });
   assert.deepEqual(closed, [1]);
+});
+
+test("work begun by day stops at nightfall and the bot hides", async () => {
+  const bot = { game: { gameMode: "survival" }, time: { timeOfDay: 6000 }, health: 20, food: 20 };
+  const calls = [];
+  const work = async () => {
+    assert.equal(alarm(bot), null, "by day the work goes on");
+    bot.time.timeOfDay = 13500;
+    calls.push(alarm(bot));
+    return "Interrupted after 2 log.";
+  };
+  const shelter = async () => {
+    calls.push(alarm(bot)); // hiding must not be interrupted by the night itself
+    return "Sheltered.";
+  };
+  assert.equal(await untilNight(bot, work, shelter), "Interrupted after 2 log. Sheltered.");
+  assert.deepEqual(calls, ["night is falling", null]);
+
+  // Asked for at night: the student chose it, no shelter.
+  assert.equal(await untilNight(bot, async () => alarm(bot) ?? "done", shelter), "done");
 });

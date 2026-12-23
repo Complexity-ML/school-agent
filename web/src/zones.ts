@@ -53,21 +53,50 @@ export function groupColumns(cards: CardInstance[], family: (kind:string)=>strin
   return groups;
 }
 
-type Box = { x: number; y: number; width: number; height: number };
+export type Box = { x: number; y: number; width: number; height: number };
+/** Place que prend une carte sur le canevas. */
+export const CARD = { width: 210, height: 110 };
+type Point = { x: number; y: number };
+/** Cadre tracé d'un coin à l'autre, dans n'importe quel sens. */
+export const boxFrom = (a: Point, b: Point): Box => ({
+  x: Math.round(Math.min(a.x, b.x)),
+  y: Math.round(Math.min(a.y, b.y)),
+  width: Math.round(Math.abs(a.x - b.x)),
+  height: Math.round(Math.abs(a.y - b.y)),
+});
+
+export const contains = (z: Box, p: Point) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height;
+/** Zone sous ce point ; la plus petite si plusieurs se superposent. */
+export const zoneAt = (zones: Iterable<Zone>, p: Point) =>
+  [...zones].filter((z) => contains(z, p)).sort((a, b) => a.width * a.height - b.width * b.height)[0];
+
+/** Écart minimal entre deux zones. */
 const GAP = 40;
 const hit = (a: Box, b: Box) => a.x < b.x + b.width + GAP && b.x < a.x + a.width + GAP && a.y < b.y + b.height + GAP && b.y < a.y + a.height + GAP;
 
-/** Place libre la plus proche de `box` : une nouvelle zone ne se pose jamais sur une autre. */
-export function freeSpot(box: Box, taken: Box[]): Box {
-  const xs = [box.x, ...taken.flatMap((b) => [b.x - box.width - GAP, b.x + b.width + GAP])];
-  const ys = [box.y, ...taken.flatMap((b) => [b.y - box.height - GAP, b.y + b.height + GAP])];
-  const spots = xs.flatMap((x) => ys.map((y) => ({ ...box, x, y }))).filter((s) => !taken.some((b) => hit(s, b)));
-  const far = (s: Box) => Math.hypot(s.x - box.x, s.y - box.y);
-  return spots.reduce((a, b) => (far(b) < far(a) ? b : a));
+/** Fait de la place autour de `anchor`, qui ne bouge pas : ce qui le touche s'écarte, du côté où il est,
+ *  et pousse à son tour ses voisins. Renvoie les déplacements. Même règle côté serveur : canvas_edit.rs, `make_room`. */
+export function makeRoom(anchor: Box, others: (Box & { id: string })[]) {
+  const middle = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const c = middle(anchor);
+  const away = (b: Box) => Math.hypot(middle(b).x - c.x, middle(b).y - c.y);
+  const settled = [anchor];
+  const moves = new Map<string, { dx: number; dy: number }>();
+  for (const o of [...others].sort((a, b) => away(a) - away(b))) {
+    const right = middle(o).x >= c.x;
+    const below = middle(o).y >= c.y;
+    const box = { ...o };
+    for (let s; (s = settled.find((s) => hit(s, box))); ) {
+      const dx = right ? s.x + s.width + GAP - box.x : s.x - GAP - box.width - box.x;
+      const dy = below ? s.y + s.height + GAP - box.y : s.y - GAP - box.height - box.y;
+      if (Math.abs(dx) <= Math.abs(dy)) box.x += dx;
+      else box.y += dy;
+    }
+    settled.push(box);
+    if (box.x !== o.x || box.y !== o.y) moves.set(o.id, { dx: box.x - o.x, dy: box.y - o.y });
+  }
+  return moves;
 }
-
-export const zoneAt = (zones: Iterable<Zone>, p: { x: number; y: number }) =>
-  [...zones].find((z) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height);
 
 // Quota d'un objectif : une carte Condition « input.… < N » (ex. bûches < 8).
 // Le compteur de la carte change N dans la règle, et dans le libellé qui le cite.

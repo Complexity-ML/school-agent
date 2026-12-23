@@ -8,7 +8,8 @@ function world(tree, { blocked = () => false } = {}) {
   const trips = [];
   const bot = {
     entity: { position: new Vec3(0, 64, 0) },
-    findBlock: ({ maxDistance }) => (tree && tree.distanceTo(bot.entity.position) <= maxDistance ? { position: tree } : null),
+    findBlocks: ({ maxDistance }) => (tree && tree.distanceTo(bot.entity.position) <= maxDistance ? [tree] : []),
+    blockAt: (p) => ({ name: tree?.equals(p) ? "oak_log" : "dirt", boundingBox: "block" }),
     pathfinder: {
       setGoal: () => {},
       goto: async (goal) => {

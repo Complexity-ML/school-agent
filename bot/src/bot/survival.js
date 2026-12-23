@@ -87,11 +87,12 @@ export async function collectDrops(bot, position, radius = 5) {
   const drops = Object.values(bot.entities).filter(near);
   for (const drop of drops.slice(0, 8)) {
     if (!bot.entities[drop.id]) continue; // already picked up
+    if (bot.blockAt?.(drop.position.offset(0, -0.5, 0))?.name.endsWith("_leaves")) continue; // stuck in a tree: not worth a climb
     const picked = waitFor(bot, "playerCollect", (collector, collected) => collector?.id === bot.entity.id && collected?.id === drop.id, 4000);
     try {
       await travel(bot, new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0.5), "the drop", 8000);
     } catch {
-      // unreachable drop: leave it
+      continue; // unreachable drop: leave it
     }
     await picked; // pong: the server says the bot picked it up (or it timed out)
   }
@@ -157,12 +158,34 @@ function insideBox(p, { origin, width, depth }) {
 // Alarm: what must interrupt a long action (a harvest, a build, a trip) right now. The action stops
 // and says why; the reflexes (self-defence, eating) and the cards take it from there.
 export const ALARM_DISTANCE = 6;
+
+// Outdoor work begun by day stops at nightfall (see alarm: bot.dayTask) and the bot hides until morning,
+// whatever card started it. Work asked for at night goes on: the student chose it.
+export async function untilNight(bot, work, shelter) {
+  const survival = bot.game?.gameMode !== "creative";
+  bot.dayTask = survival && !sensors(bot).night;
+  const caught = () => {
+    const night = bot.dayTask && sensors(bot).night;
+    bot.dayTask = false;
+    return night;
+  };
+  try {
+    const result = await work();
+    return caught() ? `${result} ${await shelter()}` : result;
+  } catch (error) {
+    if (caught()) await shelter();
+    throw error;
+  } finally {
+    bot.dayTask = false;
+  }
+}
 export function alarm(bot) {
   const s = sensors(bot);
   if (s.enemyDistance <= ALARM_DISTANCE) return `a ${s.enemy} is ${s.enemyDistance} blocks away`;
   if (s.health <= 6) return `my health is low (${s.health}/20)`;
   if (s.oxygen <= 6) return "I am running out of air";
   if (s.onFire) return "I am on fire";
+  if (s.night && bot.dayTask) return "night is falling";
   return null;
 }
 
@@ -208,23 +231,41 @@ export async function craft(bot, itemName, count = 1) {
   const before = countOf(bot, item.id);
   const times = Math.max(1, Math.ceil(count / recipe.result.count));
   for (let i = 0; i < times; i++) {
-    let next = bot.recipesFor(item.id, null, 1, table)[0];
+    const had = countOf(bot, item.id);
+    const next = await craftOnce(bot, item, table);
     if (!next) break;
-    const expected = countOf(bot, item.id) + next.result.count;
-    bot.crafting = true;
-    try {
-      await bot.craft(next, 1, table ?? undefined);
-    } finally {
-      bot.crafting = false;
-      if (bot.currentWindow) bot.closeWindow(bot.currentWindow); // the craft failed half way
-    }
-    await settle(bot);
+    const expected = had + next.result.count;
     // pong: the server's slot updates show the crafted items in the inventory
     await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) >= expected);
   }
+  // The server's update can come late: wait for it before calling the craft a failure.
+  await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) > before, 5000);
   const made = countOf(bot, item.id) - before;
   if (made <= 0) throw new Error(missingIngredients(bot, item, Boolean(table)));
   return `Crafted ${made} ${itemName}.`;
+}
+
+// One craft. An item picked up while clicking can make the server refuse a click and leave ingredients
+// on the cursor: put everything back and try again. Returns the recipe, or null without ingredients.
+const CRAFT_TRIES = 3;
+async function craftOnce(bot, item, table) {
+  for (let attempt = 1; ; attempt++) {
+    const recipe = bot.recipesFor(item.id, null, 1, table)[0];
+    if (!recipe) return null;
+    const had = countOf(bot, item.id);
+    bot.crafting = true;
+    try {
+      await bot.craft(recipe, 1, table ?? undefined);
+      return recipe;
+    } catch (error) {
+      if (attempt === CRAFT_TRIES) throw new Error(`I could not craft ${item.name} after ${CRAFT_TRIES} tries (${error.message}).`);
+    } finally {
+      bot.crafting = false;
+      if (bot.currentWindow) bot.closeWindow(bot.currentWindow); // the craft failed half way
+      await settle(bot);
+    }
+    if (countOf(bot, item.id) > had) return recipe; // made after all: only the clean-up failed
+  }
 }
 
 // "planks" or "door": whatever wood the bot has, moving on to the next one when it runs out.
