@@ -158,6 +158,16 @@ async fn canvas(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Js
 struct ChatBody {
     text: String,
     mode: String,
+    /// Zone où ranger les cartes ; par défaut, le message lui-même (« coupe 3 bûches »).
+    #[serde(default)]
+    theme: Option<String>,
+}
+
+/// Libellé de zone tiré d'un message : une ligne, 40 caractères au plus, majuscule initiale.
+fn theme_of(text: &str) -> String {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+    let mut chars = line.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// Chat avec l'agent du bot depuis la vue caméra. « act » : il agit et ses outils deviennent des
@@ -173,12 +183,13 @@ async fn chat(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<Cha
         .filter_map(|step| engine::bot::card_for_step(step["name"].as_str()?, &step["args"]))
         .collect();
     let added = cards.len();
+    let theme = theme_of(b.theme.as_deref().filter(|t| !t.trim().is_empty()).unwrap_or(text));
     if added > 0 {
         let palette = crate::environments::palette::for_project(&s.db, id).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         let room = s.rooms.get(id).await?;
-        room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+        room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, &theme, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     }
-    Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added })))
+    Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added, "zone": if added > 0 { Some(theme) } else { None } })))
 }
 
 /// Ce que fait le bot, pour le chat de la vue caméra.

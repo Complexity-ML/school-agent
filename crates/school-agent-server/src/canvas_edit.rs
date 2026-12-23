@@ -307,36 +307,89 @@ pub fn apply(
 /// Ajoute des cartes au bout de la chaîne du canevas, reliées dans l'ordre : après la carte
 /// sans fil sortant la plus à droite, ou après un Départ manuel posé si le canevas est vide.
 /// Passe par `apply` : mêmes vérifications que toute modification du canevas.
-pub fn append_chain(doc: &Doc, beta: bool, palette: &Value, cards: Vec<(String, serde_json::Map<String, Value>)>) -> Result<Value, String> {
-    let rows = read(doc);
-    let [existing, _, wires] = &rows;
-    let has_out: HashSet<&str> = wires.values().filter_map(|w| w["source"].as_str()).collect();
-    let tail = existing
-        .values()
-        .filter(|c| !has_out.contains(c["id"].as_str().unwrap_or("")))
-        .max_by(|a, b| a["x"].as_f64().unwrap_or(0.0).total_cmp(&b["x"].as_f64().unwrap_or(0.0)));
-    let id = || format!("c{}", uuid::Uuid::new_v4().simple());
+/// Pâles et distinctes : une couleur par zone de thème, dans l'ordre de création.
+const THEME_COLORS: [&str; 6] = ["#EAF0FB", "#E7F4EF", "#F1ECFB", "#FBF1E6", "#FBEAEA", "#F1EFE8"];
+/// Gabarit d'une carte et marges d'une zone (comme « Organiser en zones » côté web).
+const CARD_W: f64 = 210.0;
+const STEP: f64 = 260.0;
+const PAD: f64 = 24.0;
+const HEADER: f64 = 78.0;
+const ZONE_H: f64 = 260.0;
+
+/// Ajoute une chaîne de cartes reliées dans la zone du thème `theme` (son libellé, sans
+/// tenir compte de la casse). La zone est créée sous le canevas avec un départ manuel si
+/// elle n'existe pas ; sinon la chaîne continue après sa dernière carte et la zone s'élargit.
+pub fn append_chain(doc: &Doc, beta: bool, palette: &Value, theme: &str, cards: Vec<(String, serde_json::Map<String, Value>)>) -> Result<Value, String> {
+    let theme = theme.trim();
+    if theme.is_empty() {
+        return Err("Thème vide".into());
+    }
+    let [existing, zones, wires] = &read(doc);
+    let new_id = |prefix: &str| format!("{prefix}{}", uuid::Uuid::new_v4().simple());
+    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
     let mut changes = Vec::new();
-    let (mut prev, mut x, y) = match tail {
-        Some(t) => (t["id"].as_str().unwrap_or_default().to_string(), t["x"].as_f64().unwrap_or(0.0), t["y"].as_f64().unwrap_or(0.0)),
+    let add = |changes: &mut Vec<Change>, collection, id: &str, fields: BTreeMap<String, Value>| {
+        changes.push(Change { collection, action: Action::Add, id: id.to_string(), fields });
+    };
+
+    let mut created = None; // index of the new zone's Add, to set its final width
+    let zone = zones.values().find(|z| z["label"].as_str().is_some_and(|l| l.trim().eq_ignore_ascii_case(theme)));
+    let (zone_id, zone_x, mut prev, mut x, y) = match zone {
+        Some(z) => {
+            let zone_id = z["id"].as_str().unwrap_or_default().to_string();
+            let has_out: HashSet<&str> = wires.values().filter_map(|w| w["source"].as_str()).collect();
+            let tail = existing
+                .values()
+                .filter(|c| c["zoneId"].as_str() == Some(zone_id.as_str()) && !has_out.contains(c["id"].as_str().unwrap_or("")))
+                .max_by(|a, b| num(a, "x").total_cmp(&num(b, "x")))
+                .ok_or("La zone du thème n'a pas de carte où continuer")?;
+            (zone_id, num(z, "x"), tail["id"].as_str().unwrap_or_default().to_string(), num(tail, "x"), num(tail, "y"))
+        }
         None => {
-            let start = id();
-            changes.push(Change { collection: Collection::Cards, action: Action::Add, id: start.clone(),
-                fields: BTreeMap::from([("kind".into(), json!("manual")), ("label".into(), json!("Départ manuel")), ("x".into(), json!(0.0)), ("y".into(), json!(0.0))]) });
-            (start, 0.0, 0.0)
+            // Sous tout le reste du canevas, pour ne rien recouvrir.
+            let bottom = zones
+                .values()
+                .map(|z| num(z, "y") + num(z, "height"))
+                .chain(existing.values().map(|c| num(c, "y") + 110.0))
+                .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
+            let (x, y) = (0.0, bottom.map_or(0.0, |b| b + 80.0 + HEADER));
+            let (zone_id, start) = (new_id("z"), new_id("c"));
+            let color = THEME_COLORS[zones.len() % THEME_COLORS.len()];
+            created = Some(changes.len());
+            add(&mut changes, Collection::Zones, &zone_id, BTreeMap::from([
+                ("label".into(), json!(theme)), ("color".into(), json!(color)),
+                ("x".into(), json!(x - PAD)), ("y".into(), json!(y - HEADER)), ("width".into(), json!(CARD_W + 2.0 * PAD)), ("height".into(), json!(ZONE_H)),
+            ]));
+            add(&mut changes, Collection::Cards, &start, BTreeMap::from([
+                ("kind".into(), json!("manual")), ("label".into(), json!("Départ manuel")), ("x".into(), json!(x)), ("y".into(), json!(y)), ("zoneId".into(), json!(zone_id)),
+            ]));
+            (zone_id, x - PAD, start, x, y)
         }
     };
     for (kind, config) in cards {
         let label = school_agent_core::catalog::find(&kind).map(|k| k.label).ok_or("Type de carte inconnu")?;
-        let card = id();
-        x += 260.0;
-        changes.push(Change { collection: Collection::Cards, action: Action::Add, id: card.clone(),
-            fields: BTreeMap::from([("kind".into(), json!(kind)), ("label".into(), json!(label)), ("x".into(), json!(x)), ("y".into(), json!(y)), ("config".into(), Value::Object(config))]) });
-        changes.push(Change { collection: Collection::Wires, action: Action::Add, id: format!("w{}", uuid::Uuid::new_v4().simple()),
-            fields: BTreeMap::from([("source".into(), json!(prev)), ("sourcePort".into(), json!("out")), ("target".into(), json!(card)), ("targetPort".into(), json!("in"))]) });
+        let card = new_id("c");
+        x += STEP;
+        add(&mut changes, Collection::Cards, &card, BTreeMap::from([
+            ("kind".into(), json!(kind)), ("label".into(), json!(label)), ("x".into(), json!(x)), ("y".into(), json!(y)),
+            ("zoneId".into(), json!(zone_id)), ("config".into(), Value::Object(config)),
+        ]));
+        add(&mut changes, Collection::Wires, &new_id("w"), BTreeMap::from([
+            ("source".into(), json!(prev)), ("sourcePort".into(), json!("out")), ("target".into(), json!(card)), ("targetPort".into(), json!("in")),
+        ]));
         prev = card;
     }
-    apply(doc, Edit { project_id: String::new(), revision: revision(doc), dry_run: false, changes }, beta, false, palette)
+    // La zone s'élargit jusqu'à sa dernière carte.
+    let width = json!(x + CARD_W + PAD - zone_x);
+    match created {
+        Some(i) => {
+            changes[i].fields.insert("width".into(), width);
+        }
+        None => changes.push(Change { collection: Collection::Zones, action: Action::Update, id: zone_id.clone(), fields: BTreeMap::from([("width".into(), width)]) }),
+    }
+    let mut result = apply(doc, Edit { project_id: String::new(), revision: revision(doc), dry_run: false, changes }, beta, false, palette)?;
+    result["zone"] = json!(zone_id);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -348,26 +401,44 @@ mod chain_tests {
     }
 
     #[test]
-    fn appends_a_wired_chain_after_a_start_card() {
+    fn a_theme_gets_its_own_zone_with_a_wired_chain() {
         let doc = Doc::new();
-        let dig = serde_json::Map::from_iter([("block".to_string(), json!("spruce_log")), ("count".to_string(), json!(3))]);
-        append_chain(&doc, false, &palette(), vec![("mc_dig_block".into(), dig), ("mc_inventory".into(), Default::default())]).unwrap();
-        let [cards, _, wires] = read(&doc);
-        assert_eq!(cards.len(), 3, "départ manuel + 2 cartes");
-        assert_eq!(wires.len(), 2);
-        let dig = cards.values().find(|c| c["kind"] == "mc_dig_block").unwrap();
-        assert_eq!(dig["config"]["block"], "spruce_log");
-        // La chaîne continue au bout lors d'un second ajout.
-        append_chain(&doc, false, &palette(), vec![("mc_eat".into(), Default::default())]).unwrap();
-        let [cards, _, wires] = read(&doc);
-        assert_eq!((cards.len(), wires.len()), (4, 3));
-        let eat = cards.values().find(|c| c["kind"] == "mc_eat").unwrap();
-        assert!(wires.values().any(|w| w["target"] == eat["id"] && w["source"] == cards.values().find(|c| c["kind"] == "mc_inventory").unwrap()["id"]));
+        let dig = serde_json::Map::from_iter([("block".to_string(), json!("oak_log")), ("count".to_string(), json!(3))]);
+        append_chain(&doc, false, &palette(), "Couper du bois", vec![("mc_dig_block".into(), dig), ("mc_inventory".into(), Default::default())]).unwrap();
+        let [cards, zones, wires] = read(&doc);
+        assert_eq!((cards.len(), zones.len(), wires.len()), (3, 1, 2), "départ manuel + 2 cartes, dans une zone");
+        let zone = zones.values().next().unwrap();
+        assert_eq!(zone["label"], "Couper du bois");
+        assert!(cards.values().all(|c| c["zoneId"] == zone["id"]));
+        let right = cards.values().map(|c| c["x"].as_f64().unwrap()).fold(0.0, f64::max);
+        assert!(zone["x"].as_f64().unwrap() + zone["width"].as_f64().unwrap() >= right + CARD_W, "la zone contient sa dernière carte");
+        assert_eq!(cards.values().find(|c| c["kind"] == "mc_dig_block").unwrap()["config"]["block"], "oak_log");
     }
 
     #[test]
-    fn refuses_unknown_cards() {
+    fn the_same_theme_continues_its_chain_and_a_new_theme_goes_below() {
         let doc = Doc::new();
-        assert!(append_chain(&doc, false, &palette(), vec![("mc_teleport".into(), Default::default())]).is_err());
+        append_chain(&doc, false, &palette(), "Outils", vec![("mc_inventory".into(), Default::default())]).unwrap();
+        append_chain(&doc, false, &palette(), "outils ", vec![("mc_eat".into(), Default::default())]).unwrap();
+        let [cards, zones, wires] = read(&doc);
+        assert_eq!((cards.len(), zones.len(), wires.len()), (3, 1, 2), "même zone, la chaîne continue");
+        let inventory = cards.values().find(|c| c["kind"] == "mc_inventory").unwrap();
+        let eat = cards.values().find(|c| c["kind"] == "mc_eat").unwrap();
+        assert!(wires.values().any(|w| w["source"] == inventory["id"] && w["target"] == eat["id"]));
+
+        append_chain(&doc, false, &palette(), "Abri", vec![("mc_look_around".into(), Default::default())]).unwrap();
+        let [_, zones, _] = read(&doc);
+        let mut zones: Vec<_> = zones.values().collect();
+        zones.sort_by(|a, b| a["y"].as_f64().unwrap().total_cmp(&b["y"].as_f64().unwrap()));
+        assert_eq!((zones[0]["label"].as_str(), zones[1]["label"].as_str()), (Some("Outils"), Some("Abri")));
+        assert!(zones[1]["y"].as_f64().unwrap() >= zones[0]["y"].as_f64().unwrap() + zones[0]["height"].as_f64().unwrap(), "pas de chevauchement");
+        assert_ne!(zones[0]["color"], zones[1]["color"]);
+    }
+
+    #[test]
+    fn refuses_unknown_cards_and_empty_themes() {
+        let doc = Doc::new();
+        assert!(append_chain(&doc, false, &palette(), "Bois", vec![("mc_teleport".into(), Default::default())]).is_err());
+        assert!(append_chain(&doc, false, &palette(), "  ", vec![("mc_eat".into(), Default::default())]).is_err());
     }
 }

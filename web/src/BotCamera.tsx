@@ -26,8 +26,8 @@ const toLine = (e: BotEvent): Line => ({
 const now = () => new Date().toISOString();
 
 const MODES: Record<Mode, { label: string; help: string }> = {
-  act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes." },
-  program: { label: "Programmer", help: "L'agent pose les cartes sans agir ; cliquez Exécuter ensuite." },
+  act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes, dans une zone à votre message." },
+  program: { label: "Programmer", help: "L'agent pose les cartes dans une zone à votre message, sans agir ; lancez la zone ensuite." },
 };
 
 const saved = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
@@ -88,7 +88,10 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
     setTimeout(() => void refresh(), 300); // l'ordre apparaît dès que le bot l'a reçu
     try {
       const r = await api.chat(projectId, message, mode);
-      if (r.added) setNotes((n) => [...n, { time: now(), who: "step", text: `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""} au canevas` }]);
+      if (r.added) {
+        const cards = `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""}`;
+        setNotes((n) => [...n, { time: now(), who: "step", text: r.zone ? `${cards} dans la zone « ${r.zone} »` : cards }]);
+      }
     } catch (e) {
       setNotes((n) => [...n, { time: now(), who: "error", text: e instanceof Error ? e.message : String(e) }]);
     } finally {
