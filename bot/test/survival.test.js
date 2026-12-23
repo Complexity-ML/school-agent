@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { alarm, digBlock, placeNearby, outmatched, travel } from "../src/bot/survival.js";
+import { alarm, digBlock, placeNearby, outmatched, travel, wantsToEat } from "../src/bot/survival.js";
 
 // A tiny world: a map of "x,y,z" -> block name, air everywhere else.
 function fakeBot(world, feet) {
@@ -340,4 +340,11 @@ test("a bot with no order running hides at once from stronger monsters", async (
   await new Promise((r) => setTimeout(r, 600));
   stop();
   assert.ok(hidden > 0);
+});
+
+test("wounded, it eats until its health can come back; unhurt, only when hungry", () => {
+  assert.equal(wantsToEat({ health: 3, food: 17 }), true);
+  assert.equal(wantsToEat({ health: 3, food: 18 }), false);
+  assert.equal(wantsToEat({ health: 20, food: 17 }), false);
+  assert.equal(wantsToEat({ health: 20, food: 14 }), true);
 });

@@ -645,6 +645,11 @@ export function bestFood(bot) {
   return null;
 }
 
+// Health only comes back from HEALS_FROM food up: a wounded bot eats before it is hungry.
+const HUNGRY = 14;
+const HEALS_FROM = 18;
+export const wantsToEat = (bot) => bot.food <= HUNGRY || (bot.health < 20 && bot.food < HEALS_FROM);
+
 export async function eat(bot) {
   if (bot.game?.gameMode === "creative") return "I don't need to eat in creative mode.";
   if (bot.food >= 20) return "I'm not hungry.";
@@ -732,7 +737,7 @@ export function startReflexes(bot, { getConfig, report = () => {} }) {
           return;
         }
       }
-      if (config.autoEat && bot.game?.gameMode !== "creative" && bot.food <= 14 && bestFood(bot)) {
+      if (config.autoEat && bot.game?.gameMode !== "creative" && wantsToEat(bot) && bestFood(bot)) {
         report(await eat(bot));
       }
     } catch {
