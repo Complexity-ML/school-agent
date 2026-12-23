@@ -64,27 +64,20 @@ setting on the card.
 
 ## Setup
 
-You need [Docker](https://docs.docker.com/get-docker/), Node.js 22 or later, and a
-[Nebius Token Factory](https://tokenfactory.nebius.com) API key for the Agent card. Everything else works without a key.
-You do not need to own Minecraft: the cameras show the game in the browser.
+Everything is in this repository: the app, the bot and a ready-to-play Minecraft server. You only need
+[Docker](https://docs.docker.com/get-docker/), and a [Nebius Token Factory](https://tokenfactory.nebius.com) API key for
+the Agent card. Everything else works without a key. You do not need to own Minecraft: the cameras show the game in the
+browser.
 
 ```bash
 git clone https://github.com/Complexity-ML/school-agent.git
-cd school-agent/bot
+cd school-agent
 
-# 1. A local Minecraft server. Starting it means you accept the Minecraft EULA.
-docker compose up -d
+# Optional, for the Agent card: put your key in bot/.env, NEBIUS_API_KEY=...
+cp bot/.env.example bot/.env
 
-# 2. The bot. Put your key in .env: NEBIUS_API_KEY=...
-cp .env.example .env
-npm install
-npm start
-```
-
-In a second terminal, from the root of the repository:
-
-```bash
-# 3. The app. The first build compiles the Rust server and takes several minutes.
+# The app, the bot and the Minecraft server. Starting it means you accept the Minecraft EULA.
+# The first build compiles the Rust server and takes several minutes.
 docker compose up --build
 ```
 
@@ -96,6 +89,10 @@ Open <http://localhost:8080> and create an account. The key stays in `bot/.env`:
 | <http://localhost:3008> | Camera behind the bot |
 | <http://localhost:3007> | The bot's own view |
 | `localhost:25565` | The Minecraft server (Java Edition 1.21.4), to join the bot in the game |
+
+To play on your own server, set `MC_HOST` and `MC_PORT` for the `bot` service in `docker-compose.yml`.
+
+To work on the bot itself, run it outside Docker (Node.js 22 or later): see [`bot/README.md`](bot/README.md).
 
 ## Try it
 

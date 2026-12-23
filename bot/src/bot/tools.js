@@ -196,6 +196,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         await digAt(here).catch((e) => skipped.push(`air at layer ${c.y + 1} (${e.message})`));
     }
     const order = buildOrder(blocks);
+    let failures = 0; // in a row
     for (const [i, b] of order.entries()) {
       if (shouldStop()) return { placed, total: order.length, skipped, missing, stopped: true };
       const reason = alarm(bot);
@@ -213,9 +214,12 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
           await digAt(here);
         }
         await placeAt(bot, pos, b.block, creative);
+        failures = 0;
         if (++placed >= max) break;
       } catch (error) {
         skipped.push(`${b.block} at layer ${b.y + 1} (${error.message})`);
+        // The next ones would fail the same way, one after the other, for minutes.
+        if (++failures === GIVE_UP) return { placed, total: order.length, skipped, missing, stopped: true, reason: error.message };
       }
     }
     onProgress({ done: order.length, total: order.length });
@@ -223,6 +227,13 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
   }
 
   const tactics = strategies && makeTactics(bot, { strategies, shouldStop });
+
+  // One long trip before any work on the house. From afar every block would count as missing, or start a
+  // short trip of its own.
+  async function goHome(origin) {
+    if (!bot.blockAt(origin) || bot.entity.position.distanceTo(origin) > HOME_NEAR)
+      await travel(bot, new goals.GoalNear(origin.x, origin.y, origin.z, 8), "my house", 90000);
+  }
 
   // The floor cells still to lay. Not under furniture: a torch would fall.
   const floorToLay = (origin, floor) =>
@@ -453,8 +464,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       });
       const size = `${plan.size.x}x${plan.size.z}, walls ${plan.size.y - 1} high`;
       let origin = saved?.origin ? new Vec3(saved.origin.x, saved.origin.y, saved.origin.z) : frontOrigin(bot);
-      // Too far, nothing of the house can be seen: every block would count as missing.
-      if (!bot.blockAt(origin)) await travel(bot, new goals.GoalNear(origin.x, origin.y, origin.z, 8), "my house", 60000);
+      await goHome(origin);
       // Anchored once, on the ground rather than at the bot's feet (it may stand on a bump). Never again:
       // the house's own foundation would then count as missing ground and sink it one block per pass.
       if (!saved?.grounded) {
@@ -537,6 +547,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const { origin: o, built } = home?.get() ?? {};
       if (!built) return "My house is not finished yet: there is nothing to look after.";
       const origin = new Vec3(o.x, o.y, o.z);
+      await goHome(origin);
       // The floor first: a hole in it is repaired, and an older house gets the one it never had.
       const floor = () => floorToLay(origin, homePlan({ ...built, material: "planks" }).floor);
       const toLay = floor().length;
@@ -667,4 +678,6 @@ function frontOrigin(bot) {
 
 // What the finished house is reinforced with, and how much of it stays for the tools.
 const STRONG = "cobblestone";
+const HOME_NEAR = 24; // blocks from which the house is walked to before building
+const GIVE_UP = 5; // blocks in a row that could not be placed
 const STONE_RESERVE = 8;

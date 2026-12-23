@@ -46,6 +46,11 @@ Token Factory is called directly through its OpenAI-compatible API
 
 ## Run it
 
+`docker compose up --build` at the root of the repository starts everything, this bot included. To run the bot outside
+Docker, for example to work on it, follow the steps below, then start only the app from the root with
+`SCHOOL_AGENT_BOT_URL=http://host.docker.internal:3000 docker compose up school-agent`, without the ports 3007 and 3008
+in `docker-compose.yml`: the bot opens them itself.
+
 Requirements: Node.js 22 or newer, a Nebius Token Factory API key, a Minecraft Java
 server (a local one is provided) and Minecraft Java Edition to join it.
 

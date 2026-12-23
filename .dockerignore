@@ -1,6 +1,8 @@
 target
-web/node_modules
+**/node_modules
 web/dist
+bot/data
+bot/agents
 .git
-.env
-.env.*
+**/.env
+**/.env.*

@@ -57,3 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t school-agent .
+      - run: docker build -t school-agent-bot -f bot/Dockerfile .
+      - run: docker compose config --quiet
+      # Everything the bot loads is in its image.
+      - run: docker run --rm school-agent-bot node -e 'import("./src/bot/tools.js").then(() => import("./src/agent/wiki.js")).then((w) => process.exit(w.combos.length ? 0 : 1))'

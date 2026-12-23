@@ -1,4 +1,7 @@
-# Tout School Agent en une commande :  docker compose up --build   puis  http://localhost:8080
+# Tout School Agent en une commande (application, bot, serveur Minecraft) :
+#   docker compose up --build   puis  http://localhost:8080
+# La clé Nebius va dans bot/.env (facultatif : tout marche sans, sauf la carte Agent).
+# Démarrer le serveur Minecraft vaut acceptation de son EULA : https://aka.ms/MinecraftEULA
 # Avec HTTPS (nécessaire pour le connecteur Claude / ChatGPT) : voir .env.example, puis
 #   docker compose --profile https up -d --build
 services:
@@ -6,11 +9,14 @@ services:
     build: .
     ports:
       - "8080:8080"
+      # Les caméras du bot, qui partage le réseau de ce service.
+      - "127.0.0.1:3007:3007"
+      - "127.0.0.1:3008:3008"
     environment:
       DATABASE_URL: postgres://school_agent:school_agent@postgres:5432/school_agent
       TEMPORAL_ADDRESS: temporal:7233
-      # Le bot (bot/) tourne sur la machine hôte.
-      SCHOOL_AGENT_BOT_URL: ${SCHOOL_AGENT_BOT_URL:-http://host.docker.internal:3000}
+      # Bot lancé à la main sur la machine hôte : http://host.docker.internal:3000
+      SCHOOL_AGENT_BOT_URL: ${SCHOOL_AGENT_BOT_URL:-http://127.0.0.1:3000}
       SCHOOL_AGENT_SOURCES_JSON: ${SCHOOL_AGENT_SOURCES_JSON:-}
       SCHOOL_AGENT_INBOUND_TOKEN: ${SCHOOL_AGENT_INBOUND_TOKEN:-}
       # URL publique : sert d'identifiant au serveur MCP et OAuth (https://… en production).
@@ -34,6 +40,38 @@ services:
         condition: service_healthy
       temporal:
         condition: service_started
+    restart: unless-stopped
+
+  # Le bot n'écoute qu'en local et peut agir dans le jeu : il partage le réseau de School Agent au lieu
+  # d'ouvrir son port.
+  bot:
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
+    network_mode: service:school-agent
+    env_file:
+      - path: bot/.env
+        required: false
+    environment:
+      MC_HOST: minecraft
+      MC_PORT: 25565
+      PANEL_PORT: 3000
+      VIEWER_PORT: 3007
+      VIEWER_THIRD_PERSON_PORT: 3008
+    volumes:
+      - botdata:/app/bot/agents
+    depends_on:
+      minecraft:
+        condition: service_healthy
+      school-agent:
+        condition: service_started
+        restart: true
+    restart: unless-stopped
+
+  minecraft:
+    extends:
+      file: bot/docker-compose.yml
+      service: minecraft
     restart: unless-stopped
 
   postgres:
@@ -78,6 +116,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  botdata:
   caddydata:
   pgdata:
   temporaldata:
