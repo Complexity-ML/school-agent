@@ -6,9 +6,11 @@ import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.js";
 import { ApprovalGate } from "./approval.js";
 import { ConfigStore } from "./config.js";
+import { startHealth } from "./health.js";
 import { Hub } from "./hub.js";
 import { startPanel } from "./panel.js";
 import { makeClientFactory } from "./providers.js";
+import { startReflexes } from "./survival.js";
 import { makeExecutors } from "./tools.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
@@ -16,7 +18,8 @@ const env = process.env;
 
 const teacher = env.TEACHER || "Teacher";
 const prefix = (env.CALL_PREFIX ?? "agent").toLowerCase();
-const viewerPort = Number(env.VIEWER_PORT ?? 3007);
+const viewerPort = Number(env.VIEWER_PORT ?? 3007); // first-person camera
+const thirdPersonPort = Number(env.VIEWER_THIRD_PERSON_PORT ?? 3008); // camera behind the bot
 const panelPort = Number(env.PANEL_PORT ?? 3000);
 
 const store = new ConfigStore(env.AGENT_FILE ?? fileURLToPath(new URL("../agents/current.json", import.meta.url)));
@@ -39,11 +42,13 @@ const hub = new Hub({
   log: (error) => console.error(error),
 });
 const stopMoving = () => {
+  hub.stopRequested = true;
+  setTimeout(() => (hub.stopRequested = false), 1500);
   bot.pathfinder?.setGoal(null);
   bot.stopDigging?.();
 };
 
-startPanel({ port: panelPort, viewerPort, hub, teacher, stopMoving });
+startPanel({ port: panelPort, viewerPort, thirdPersonPort, hub, teacher, stopMoving });
 console.log(`School Agent panel: http://localhost:${panelPort}`);
 console.log(`MCP server (closed, School Agent only): http://localhost:${panelPort}/mcp`);
 if (!getClient(store.get().provider)) {
@@ -52,8 +57,13 @@ if (!getClient(store.get().provider)) {
 
 bot.once("spawn", () => {
   bot.pathfinder.setMovements(new Movements(bot));
-  if (viewerPort) startViewer(bot, { port: viewerPort, firstPerson: env.VIEWER_FIRST_PERSON !== "false" });
-  const executors = makeExecutors(bot);
+  if (viewerPort) startViewer(bot, { port: viewerPort, firstPerson: true });
+  if (thirdPersonPort) startViewer(bot, { port: thirdPersonPort, firstPerson: false });
+  const executors = makeExecutors(bot, {
+    onProgress: (p) => hub.setProgress(p),
+    shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
+  });
+  startReflexes(bot, { getConfig: () => store.get(), report: (text) => hub.reflex(text) });
   const agent = new Agent({
     getConfig: () => store.get(),
     getClient,
@@ -62,6 +72,7 @@ bot.once("spawn", () => {
     log: (line) => console.log(`  ${line}`),
   });
   hub.attach(agent, executors);
+  startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
   console.log(`Connected as ${bot.username}.`);
   bot.chat(`Hi, I'm ${store.get().name}! Start a message with "${prefix}" and tell me what to do.`);
 

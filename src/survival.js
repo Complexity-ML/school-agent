@@ -1,0 +1,265 @@
+// Survival helpers: choosing the right tool, picking up drops, crafting, eating,
+// and the self-defence reflex. Messages are written for students: when something is
+// impossible the bot says why ("I need a pickaxe to mine stone").
+import pathfinderPkg from "mineflayer-pathfinder";
+
+const { goals } = pathfinderPkg;
+
+const TIERS = ["netherite", "diamond", "iron", "stone", "golden", "wooden"];
+const TOOL_FOR = { pickaxe: "pickaxe", axe: "axe", shovel: "shovel", hoe: "hoe" };
+const HOSTILE = new Set([
+  "zombie", "husk", "drowned", "skeleton", "stray", "spider", "cave_spider", "creeper",
+  "witch", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish",
+]);
+const FOODS = [
+  "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_salmon", "cooked_cod",
+  "bread", "baked_potato", "golden_carrot", "apple", "carrot", "melon_slice", "sweet_berries", "cookie",
+  "beef", "porkchop", "mutton", "chicken", "potato",
+];
+
+const tier = (name) => {
+  const i = TIERS.findIndex((t) => name.startsWith(`${t}_`));
+  return i === -1 ? TIERS.length : i;
+};
+
+// The kind of tool a block wants, from minecraft-data's material ("mineable/pickaxe").
+export function toolKind(block) {
+  const kind = String(block.material ?? "").split("/")[1];
+  return TOOL_FOR[kind] ?? null;
+}
+
+// Equips the best tool for a block. Returns an explanation if the block cannot be
+// harvested with what the bot carries (it would break but drop nothing).
+export async function equipFor(bot, block) {
+  if (bot.game?.gameMode === "creative") return null;
+  const kind = toolKind(block);
+  const tools = bot.inventory.items().filter((i) => kind && i.name.endsWith(`_${kind}`)).sort((a, b) => tier(a.name) - tier(b.name));
+  const best = tools.find((t) => block.canHarvest(t.type)) ?? tools[0];
+  if (best) await bot.equip(best, "hand");
+  if (!block.canHarvest(best?.type ?? null)) {
+    const needs = kind ? `a better ${kind}` : "the right tool";
+    return tools.length ? `I need ${needs} to mine ${block.name}.` : `I need a ${kind ?? "tool"} to mine ${block.name}.`;
+  }
+  return null;
+}
+
+// Walks over the items dropped near a position so the bot picks them up.
+export async function collectDrops(bot, position, radius = 5) {
+  const drops = Object.values(bot.entities).filter((e) => e.name === "item" && e.position.distanceTo(position) <= radius);
+  for (const drop of drops.slice(0, 8)) {
+    if (!bot.entities[drop.id]) continue; // already picked up
+    const picked = waitFor(bot, "playerCollect", (collector, collected) => collector?.id === bot.entity.id && collected?.id === drop.id, 4000);
+    try {
+      await bot.pathfinder.goto(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0.5));
+    } catch {
+      // unreachable drop: leave it
+    }
+    await picked; // pong: the server says the bot picked it up (or it timed out)
+  }
+}
+
+// Crafts an item, using or placing a crafting table when the recipe needs one.
+export async function craft(bot, itemName, count = 1) {
+  await settle(bot);
+  const item = bot.registry.itemsByName[itemName];
+  if (!item) throw new Error(`Unknown item "${itemName}".`);
+  const tableId = bot.registry.blocksByName.crafting_table.id;
+
+  let table = null;
+  let recipe = bot.recipesFor(item.id, null, 1, null)[0];
+  if (!recipe) {
+    table = bot.findBlock({ matching: tableId, maxDistance: 32 });
+    if (!table) {
+      const carried = bot.inventory.items().find((i) => i.name === "crafting_table");
+      if (carried) table = await placeNearby(bot, carried);
+    }
+    if (table) recipe = bot.recipesFor(item.id, null, 1, table)[0];
+  }
+  if (!recipe) return missingIngredients(bot, item, Boolean(table));
+
+  if (table) await bot.pathfinder.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2));
+  const before = countOf(bot, item.id);
+  const times = Math.max(1, Math.ceil(count / recipe.result.count));
+  for (let i = 0; i < times; i++) {
+    let next = bot.recipesFor(item.id, null, 1, table)[0];
+    if (!next) break;
+    const expected = countOf(bot, item.id) + next.result.count;
+    await bot.craft(next, 1, table ?? undefined);
+    await settle(bot);
+    // pong: the server's slot updates show the crafted items in the inventory
+    await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) >= expected);
+  }
+  const made = countOf(bot, item.id) - before;
+  return made > 0 ? `Crafted ${made} ${itemName}.` : missingIngredients(bot, item, Boolean(table));
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Ping/pong with the world: resolves when the server's own events make check() true,
+// instead of guessing a delay. Resolves false on timeout.
+export function waitFor(emitter, event, check, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    if (check()) return resolve(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function onEvent(...args) {
+      if (check(...args)) finish(true);
+    }
+    function finish(ok) {
+      clearTimeout(timer);
+      emitter.removeListener(event, onEvent);
+      resolve(ok);
+    }
+    emitter.on(event, onEvent);
+  });
+}
+
+function countOf(bot, id) {
+  return bot.inventory.items().filter((i) => i.type === id).reduce((s, i) => s + i.count, 0);
+}
+
+// Ready signal from the server. The server handles packets in order, so its answer to
+// a ping arrives after it has processed everything sent before (the craft clicks) and
+// sent the resulting inventory updates. No guessed delays.
+let pingId = 0;
+export function serverReady(bot, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const id = ++pingId;
+    const timer = setTimeout(done, timeoutMs);
+    function onPong(packet) {
+      const got = Array.isArray(packet.id) ? packet.id[1] : Number(packet.id);
+      if (got === id) done();
+    }
+    function done() {
+      clearTimeout(timer);
+      bot._client.removeListener("ping_response", onPong);
+      resolve();
+    }
+    bot._client.on("ping_response", onPong);
+    bot._client.write("ping_request", { id: [0, id] });
+  });
+}
+
+// After a craft: wait for the server (pong), then put back what is on the cursor and
+// anything left in the 2x2 crafting grid (slots 0-4). The cursor is known thanks to
+// our Mineflayer patch (patches/mineflayer+*.patch), which handles set_cursor_item.
+async function settle(bot) {
+  await serverReady(bot);
+  const free = () => {
+    for (let i = 9; i <= 44; i++) if (!bot.inventory.slots[i]) return i;
+    return null;
+  };
+  for (let tries = 0; bot.inventory.selectedItem && tries < 3; tries++) {
+    const slot = free();
+    if (slot === null) break;
+    await bot.clickWindow(slot, 0, 0); // drop the cursor's items into a free slot
+    await waitFor(bot, "cursorItemChanged", () => !bot.inventory.selectedItem, 1500); // pong: cursor empty
+  }
+  for (const slot of [0, 1, 2, 3, 4]) {
+    if (!bot.inventory.slots[slot]) continue;
+    try {
+      await bot.clickWindow(slot, 0, 1); // shift-click: back to the inventory
+    } catch {
+      // ignore
+    }
+  }
+  await serverReady(bot);
+}
+
+// Of all the recipes for an item (oak or spruce planks...), the one closest to what the bot has.
+function missingIngredients(bot, item, hasTable) {
+  const recipes = bot.recipesAll(item.id, null, true);
+  if (!recipes.length) return `There is no crafting recipe for ${item.name}.`;
+  const lacks = (recipe) => {
+    const need = {};
+    for (const d of recipe.delta) if (d.count < 0) need[d.id] = (need[d.id] ?? 0) - d.count;
+    return Object.entries(need)
+      .map(([id, n]) => [bot.registry.items[id]?.name ?? id, n - countOf(bot, Number(id))])
+      .filter(([, lack]) => lack > 0);
+  };
+  const best = recipes.map(lacks).sort((a, b) => a.reduce((s, [, n]) => s + n, 0) - b.reduce((s, [, n]) => s + n, 0))[0];
+  const any = recipes[0];
+  const missing = best.map(([name, n]) => `${n} ${name}`);
+  if (missing.length) return `I can't craft ${item.name} yet: I'm missing ${missing.join(", ")}.`;
+  if (any.requiresTable && !hasTable) return `I need a crafting table to make ${item.name}.`;
+  return `I can't craft ${item.name} right now.`;
+}
+
+// Places a block from the inventory on the ground next to the bot. Returns the placed block.
+export async function placeNearby(bot, item) {
+  await bot.equip(item, "hand");
+  const base = bot.entity.position.floored();
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
+    const target = base.offset(dx, 0, dz);
+    const below = bot.blockAt(target.offset(0, -1, 0));
+    const here = bot.blockAt(target);
+    if (below && below.boundingBox === "block" && here?.name === "air") {
+      await bot.placeBlock(below, { x: 0, y: 1, z: 0 });
+      return bot.blockAt(target);
+    }
+  }
+  return null;
+}
+
+export function bestFood(bot) {
+  const items = bot.inventory.items();
+  for (const name of FOODS) {
+    const food = items.find((i) => i.name === name);
+    if (food) return food;
+  }
+  return null;
+}
+
+export async function eat(bot) {
+  if (bot.game?.gameMode === "creative") return "I don't need to eat in creative mode.";
+  if (bot.food >= 20) return "I'm not hungry.";
+  const food = bestFood(bot);
+  if (!food) return "I have nothing to eat.";
+  await bot.equip(food, "hand");
+  await bot.consume();
+  return `Ate ${food.name}. Food ${bot.food}/20.`;
+}
+
+export function hostilesNear(bot, radius = 16) {
+  return Object.values(bot.entities)
+    .filter((e) => e.type === "hostile" || HOSTILE.has(e.name))
+    .filter((e) => e.position && e.position.distanceTo(bot.entity.position) <= radius)
+    .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
+}
+
+async function equipWeapon(bot) {
+  const weapons = bot.inventory.items().filter((i) => i.name.endsWith("_sword") || i.name.endsWith("_axe"));
+  weapons.sort((a, b) => (a.name.endsWith("_sword") ? 0 : 1) - (b.name.endsWith("_sword") ? 0 : 1) || tier(a.name) - tier(b.name));
+  if (weapons[0]) await bot.equip(weapons[0], "hand");
+}
+
+// Reflexes that run on their own, outside the model: eating when hungry and, if the
+// rule card allows it, fighting monsters that come close. report() tells the hub.
+export function startReflexes(bot, { getConfig, report = () => {} }) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy || !bot.entity) return;
+    busy = true;
+    try {
+      const config = getConfig();
+      if (config.selfDefense) {
+        const threat = hostilesNear(bot, 4)[0];
+        if (threat) {
+          await equipWeapon(bot);
+          await bot.lookAt(threat.position.offset(0, threat.height * 0.8, 0));
+          bot.attack(threat);
+          report(`Defending myself against a ${threat.name}.`);
+          return;
+        }
+      }
+      if (config.autoEat && bot.game?.gameMode !== "creative" && bot.food <= 14 && bestFood(bot)) {
+        report(await eat(bot));
+      }
+    } catch {
+      // a reflex never stops the bot
+    } finally {
+      busy = false;
+    }
+  }, 700);
+  bot.once("end", () => clearInterval(timer));
+  return () => clearInterval(timer);
+}

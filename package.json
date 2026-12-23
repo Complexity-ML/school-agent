@@ -6,7 +6,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "postinstall": "patch-package"
   },
   "engines": {
     "node": ">=22"
@@ -19,7 +20,11 @@
     "mineflayer": "^4.39.1",
     "mineflayer-pathfinder": "^2.4.5",
     "openai": "^7.82.1",
+    "prismarine-item": "^1.18.0",
     "prismarine-viewer": "^1.33.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "patch-package": "^8.0.1"
   }
 }

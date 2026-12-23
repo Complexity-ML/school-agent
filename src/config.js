@@ -22,11 +22,14 @@ export const DEFAULT_CONFIG = {
   model: MODELS[0],
   instructions: "You are curious and careful. Explain what you do in simple words.",
   creativity: 0.2,
-  tools: ["look_around", "inventory", "come_to_player", "follow_player", "go_to", "stop", "say", "dig_block", "place_block"],
+  tools: ["look_around", "inventory", "come_to_player", "follow_player", "go_to", "stop", "say", "dig_block", "place_block", "craft_item", "eat", "build_plan"],
   // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
   approval: [],
   forbiddenBlocks: ["chest", "bed", "crafting_table"],
   maxSteps: 20,
+  // Reflexes (rule cards): they run on their own, outside the model.
+  autoEat: true,
+  selfDefense: true,
   layout: {},
 };
 
@@ -44,6 +47,8 @@ export function normalize(input = {}) {
     approval: unique(c.approval).filter((t) => ALL_TOOLS.includes(t)),
     forbiddenBlocks: unique(c.forbiddenBlocks).map((b) => String(b).trim().toLowerCase()).filter(Boolean).slice(0, 50),
     maxSteps: Math.round(clamp(Number(c.maxSteps), 1, 50, DEFAULT_CONFIG.maxSteps)),
+    autoEat: c.autoEat !== false,
+    selfDefense: c.selfDefense !== false,
     layout: typeof c.layout === "object" && c.layout ? c.layout : {},
   };
 }

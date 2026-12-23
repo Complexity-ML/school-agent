@@ -1,0 +1,25 @@
+diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
+index ef5664b..b25285a 100644
+--- a/node_modules/mineflayer/lib/plugins/inventory.js
++++ b/node_modules/mineflayer/lib/plugins/inventory.js
+@@ -801,7 +801,20 @@ function inject (bot, { hideErrors }) {
+     updateHeldItem()
+     bot.emit(`setSlot:${window.id}`, oldItem, newItem)
+   }
++  // The item held by the cursor. Older servers send it as set_slot with window -1 and
++  // slot -1; since 1.21.2 the server sends set_cursor_item instead. Without this the
++  // model loses items left on the cursor (for example leftover ingredients after a
++  // craft swaps them with the result).
++  function setCursorItem (notchItem) {
++    const item = Item.fromNotch(notchItem)
++    const window = bot.currentWindow || bot.inventory
++    window.selectedItem = item
++    if (window !== bot.inventory) bot.inventory.selectedItem = item
++    bot.emit('cursorItemChanged', item)
++  }
++  bot._client.on('set_cursor_item', (packet) => setCursorItem(packet.contents))
+   bot._client.on('set_slot', (packet) => {
++    if (packet.windowId === -1 && packet.slot === -1) return setCursorItem(packet.item)
+     const window = packet.windowId === 0 ? bot.inventory : bot.currentWindow
+     if (!window || window.id !== packet.windowId) {
+       // Trailing sync for a window we already closed client-side. Slots in

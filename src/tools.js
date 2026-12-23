@@ -1,6 +1,8 @@
 // The actions the model can call, described in the OpenAI function-calling format
 // that Nebius Token Factory accepts, and their Mineflayer implementations.
 import pathfinderPkg from "mineflayer-pathfinder";
+import { PLAN_FORMAT, buildOrder, parsePlan } from "./plans.js";
+import { collectDrops, craft, eat, equipFor, hostilesNear, placeNearby, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -23,7 +25,7 @@ export const TOOL_DEFINITIONS = [
   fn("stop", "Stop moving and following."),
   fn(
     "dig_block",
-    "Find the nearest blocks of a type (for example oak_log, stone, dirt) and break them.",
+    "Find the nearest blocks of a type (for example oak_log, stone, dirt), break them with the best tool and pick up what drops.",
     { block: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 16 } },
     ["block"],
   ),
@@ -32,6 +34,19 @@ export const TOOL_DEFINITIONS = [
     "Place a block from the inventory next to the bot.",
     { block: { type: "string" } },
     ["block"],
+  ),
+  fn(
+    "craft_item",
+    "Craft an item (for example oak_planks, stick, crafting_table, wooden_pickaxe). Uses or places a crafting table when needed and says which ingredients are missing.",
+    { item: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 64 } },
+    ["item"],
+  ),
+  fn("eat", "Eat the best food in the inventory."),
+  fn(
+    "build_plan",
+    `Build a structure from a plan written in text layers, starting 2 blocks in front of the bot. Layer 1 is the ground; each line goes one block further, each character one block to the right; "." is air. Example:\n${PLAN_FORMAT}`,
+    { plan: { type: "string", description: "The plan, in the text layer format." } },
+    ["plan"],
   ),
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
@@ -46,7 +61,9 @@ export const FINISH_TOOL = fn(
 
 const RADIUS = 32;
 
-export function makeExecutors(bot) {
+// options.onProgress({ done, total, block }) reports building progress;
+// options.shouldStop() is checked between blocks.
+export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => false } = {}) {
   const player = (name) => {
     const entity = bot.players[name]?.entity;
     if (!entity) throw new Error(`I can't see ${name}.`);
@@ -57,6 +74,8 @@ export function makeExecutors(bot) {
     if (!block) throw new Error(`Unknown block "${name}".`);
     return block.id;
   };
+
+  const countItem = (name) => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 
   return {
     look_around() {
@@ -73,7 +92,11 @@ export function makeExecutors(bot) {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
         .map(([n, c]) => `${n} x${c}`);
-      return `Position ${p.x} ${p.y} ${p.z}. Players: ${players.join(", ") || "none"}. Blocks nearby: ${blocks.join(", ")}.`;
+      const time = bot.time?.timeOfDay ?? 0;
+      const daytime = time < 12000 ? "day" : time < 13000 ? "sunset" : time < 23000 ? "night" : "sunrise";
+      const monsters = hostilesNear(bot, 16).slice(0, 5).map((e) => `${e.name} (${Math.round(e.position.distanceTo(bot.entity.position))} m)`);
+      const vitals = bot.game?.gameMode === "creative" ? "Creative mode" : `Health ${Math.round(bot.health)}/20, food ${bot.food}/20`;
+      return `Position ${p.x} ${p.y} ${p.z}. ${vitals}. It is ${daytime}. Players: ${players.join(", ") || "none"}. Monsters: ${monsters.join(", ") || "none"}. Blocks nearby: ${blocks.join(", ")}.`;
     },
 
     inventory() {
@@ -105,24 +128,73 @@ export function makeExecutors(bot) {
     async dig_block({ block, count = 1 }) {
       const id = blockId(block);
       let done = 0;
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < Math.min(count, 16); i++) {
+        if (shouldStop()) break;
         const target = bot.findBlock({ matching: id, maxDistance: RADIUS });
         if (!target) break;
+        const problem = await equipFor(bot, target);
+        if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
         await bot.pathfinder.goto(new goals.GoalLookAtBlock(target.position, bot.world));
+        const gone = waitFor(bot, `blockUpdate:${target.position}`, (_old, now) => now?.type !== target.type, 4000);
         await bot.dig(target);
+        if (!(await gone)) continue; // pong: the server confirms the block is gone
         done++;
+        await collectDrops(bot, target.position);
       }
-      return done ? `Broke ${done} ${block}.` : `No ${block} within ${RADIUS} blocks.`;
+      return done ? `Broke ${done} ${block} and picked up what dropped.` : `No ${block} within ${RADIUS} blocks.`;
     },
 
     async place_block({ block }) {
       const item = bot.inventory.items().find((i) => i.name === block);
       if (!item) throw new Error(`I have no ${block}.`);
-      await bot.equip(item, "hand");
-      const below = bot.blockAt(bot.entity.position.offset(1, -1, 0));
-      if (!below || below.name === "air") throw new Error("Nothing solid to build on in front of me.");
-      await bot.placeBlock(below, { x: 0, y: 1, z: 0 });
+      const placed = await placeNearby(bot, item);
+      if (!placed) throw new Error("There is no free spot next to me.");
       return `Placed ${block}.`;
+    },
+
+    craft_item({ item, count = 1 }) {
+      return craft(bot, String(item).toLowerCase().replace(/^minecraft:/, ""), count);
+    },
+
+    eat() {
+      return eat(bot);
+    },
+
+    async build_plan({ plan }) {
+      const parsed = parsePlan(plan);
+      const unknown = Object.keys(parsed.materials).filter((b) => !bot.registry.blocksByName[b] || !bot.registry.itemsByName[b]);
+      if (unknown.length) return `I don't know these blocks: ${unknown.join(", ")}.`;
+      const creative = bot.game?.gameMode === "creative";
+      if (!creative) {
+        const missing = Object.entries(parsed.materials)
+          .map(([name, n]) => [name, n - countItem(name)])
+          .filter(([, lack]) => lack > 0)
+          .map(([name, lack]) => `${lack} ${name}`);
+        if (missing.length) return `To build this plan I'm missing: ${missing.join(", ")}.`;
+      }
+      const origin = frontOrigin(bot);
+      const order = buildOrder(parsed.blocks);
+      let placed = 0;
+      const skipped = [];
+      for (const [i, b] of order.entries()) {
+        if (shouldStop()) return `Stopped after placing ${placed} of ${order.length} blocks.`;
+        const pos = origin.offset(b.x, b.y, b.z);
+        onProgress({ done: i, total: order.length, block: b.block });
+        const here = bot.blockAt(pos);
+        if (here?.name === b.block) continue;
+        try {
+          if (here && here.name !== "air" && here.boundingBox !== "empty") await bot.dig(here);
+          await placeAt(bot, pos, b.block, creative);
+          placed++;
+        } catch {
+          skipped.push(`${b.block} at layer ${b.y + 1}`);
+        }
+      }
+      onProgress({ done: order.length, total: order.length });
+      const size = `${parsed.size.x}x${parsed.size.z}, ${parsed.size.y} high`;
+      return skipped.length
+        ? `Built ${placed} of ${order.length} blocks (${size}). Could not place ${skipped.length}: ${skipped.slice(0, 5).join("; ")}.`
+        : `Built the plan: ${placed} blocks placed (${size}).`;
     },
 
     say({ message }) {
@@ -130,4 +202,39 @@ export function makeExecutors(bot) {
       return "Said it.";
     },
   };
+}
+
+// Two blocks in front of the bot, at its feet level, snapped to the grid.
+function frontOrigin(bot) {
+  const yaw = bot.entity.yaw;
+  const dx = Math.round(-Math.sin(yaw));
+  const dz = Math.round(-Math.cos(yaw));
+  return bot.entity.position.floored().offset(dx * 2, 0, dz * 2);
+}
+
+const FACES = [
+  [0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+];
+
+// Places one block at an exact position, leaning on any solid neighbour.
+async function placeAt(bot, pos, name, creative) {
+  let item = bot.inventory.items().find((i) => i.name === name);
+  if (!item && creative) {
+    const Item = (await import("prismarine-item")).default(bot.registry);
+    await bot.creative.setInventorySlot(36, new Item(bot.registry.itemsByName[name].id, 64));
+    item = bot.inventory.items().find((i) => i.name === name);
+  }
+  if (!item) throw new Error(`no ${name}`);
+  if (bot.entity.position.floored().distanceTo(pos) > 4 || bot.entity.position.floored().equals(pos)) {
+    await bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, 3));
+  }
+  await bot.equip(item, "hand");
+  for (const [dx, dy, dz] of FACES) {
+    const neighbour = bot.blockAt(pos.offset(dx, dy, dz));
+    if (neighbour && neighbour.boundingBox === "block") {
+      await bot.placeBlock(neighbour, { x: -dx, y: -dy, z: -dz });
+      return;
+    }
+  }
+  throw new Error("nothing to lean on");
 }

@@ -10,44 +10,66 @@
   html, body { margin: 0; height: 100%; background: #111; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; overflow: hidden; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
   .glass { background: rgba(18, 22, 20, .72); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; }
-  #feed { position: fixed; left: 20px; bottom: 92px; width: min(520px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+
+  #health { position: fixed; top: 16px; left: 16px; display: flex; gap: 12px; padding: 7px 12px; font-size: 12.5px; }
+  .light { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: default; }
+  .light i { width: 8px; height: 8px; border-radius: 50%; background: #777; }
+  .light.ok i { background: #2fbf71; }
+  .light.bad i { background: #e5533d; }
+  .light small { color: rgba(255,255,255,.55); }
+  #top-right { position: fixed; top: 16px; right: 16px; display: flex; gap: 8px; align-items: flex-start; }
+  #views { display: flex; padding: 3px; }
+  #views button { background: transparent; padding: 6px 11px; font-size: 13px; color: rgba(255,255,255,.7); }
+  #views button.on { background: rgba(255,255,255,.18); color: #fff; }
+  #status { display: none; padding: 7px 12px; font-size: 13px; min-width: 200px; }
+  body.running #status { display: block; }
+  #status-text::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2fbf71; margin-right: 8px; animation: pulse 1s infinite alternate; }
+  #progress { height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); margin-top: 6px; overflow: hidden; display: none; }
+  #progress div { height: 100%; background: #2fbf71; width: 0; transition: width .3s; }
+  @keyframes pulse { to { opacity: .3; } }
+
+  #approval { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); padding: 14px 16px; display: none; border-color: #f2c14e; }
+  #approval p { margin: 0 0 10px; }
+  #approval button { margin-right: 8px; }
+
+  #feed { position: fixed; left: 20px; bottom: 92px; width: min(540px, calc(100% - 40px)); max-height: calc(100% - 170px); display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; overflow: hidden; pointer-events: none; }
   .msg { padding: 8px 12px; max-width: 100%; white-space: pre-wrap; word-break: break-word; animation: in .2s ease-out; }
   .msg.you { align-self: flex-end; background: rgba(47, 107, 79, .85); }
-  .msg.tool { font: 12px/1.35 ui-monospace, Menlo, monospace; color: #cfd6d1; }
+  .msg .tick { margin-left: 8px; opacity: .85; }
   .msg.error { background: rgba(140, 35, 35, .85); }
   .msg.think { font-style: italic; color: #dfe7e2; }
-  .msg.step { font: 12.5px/1.4 ui-monospace, Menlo, monospace; border-left: 3px solid #2f9e64; }
+  .msg.step { font: 12.5px/1.4 ui-monospace, Menlo, monospace; border-left: 3px solid #2fbf71; }
   .msg.done { background: rgba(47, 107, 79, .9); font-weight: 600; }
   .msg.info, .msg.heard { font-size: 13px; color: #cfd6d1; }
-  #feed { max-height: calc(100% - 130px); overflow: hidden; justify-content: flex-end; }
-  .mode { display: flex; background: rgba(255,255,255,.1); border-radius: 10px; padding: 3px; }
-  .mode button { background: transparent; padding: 8px 12px; color: rgba(255,255,255,.7); }
-  .mode button.on { background: rgba(255,255,255,.18); color: #fff; }
-  #stop { display: none; background: #b3402f; }
-  body.running #stop { display: block; }
-  body.running #send { display: none; }
-  #status { display: none; position: fixed; top: 20px; right: 20px; padding: 8px 12px; font-size: 13px; }
-  body.running #status { display: block; }
-  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2f9e64; margin-right: 8px; animation: pulse 1s infinite alternate; }
-  @keyframes pulse { to { opacity: .3; } }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+
   #bar { position: fixed; left: 20px; right: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; }
   #bar img { width: 36px; height: 36px; }
   #bar b { font-size: 15px; margin-right: 4px; white-space: nowrap; }
   #bar input { flex: 1; min-width: 0; padding: 11px 14px; border: 0; border-radius: 10px; font: inherit; color: #fff; background: rgba(255,255,255,.1); outline: none; }
   #bar input::placeholder { color: rgba(255,255,255,.5); }
+  .mode { display: flex; background: rgba(255,255,255,.1); border-radius: 10px; padding: 3px; }
+  .mode button { background: transparent; padding: 8px 12px; color: rgba(255,255,255,.7); }
+  .mode button.on { background: rgba(255,255,255,.18); color: #fff; }
   button { padding: 10px 16px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; background: #2f9e64; color: #fff; }
   button.no { background: rgba(255,255,255,.14); }
-  #approval { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); padding: 14px 16px; display: none; border-color: #f2c14e; }
-  #approval p { margin: 0 0 10px; }
-  #approval button { margin-right: 8px; }
+  #stop { display: none; background: #b3402f; }
+  body.running #stop { display: block; }
+  body.running #send { display: none; }
+  body.offline #bar { opacity: .6; }
 </style>
 </head>
 <body>
 <iframe id="camera" title="Bot camera"></iframe>
+
+<div id="health" class="glass"></div>
+<div id="top-right">
+  <div id="status" class="glass"><span id="status-text">Agent working…</span><div id="progress"><div></div></div></div>
+  <div id="views" class="glass"><button data-view="third">Behind the bot</button><button data-view="first">First person</button></div>
+</div>
+
 <div id="approval" class="glass"><p id="approval-text"></p><button id="yes">Approve</button><button id="no" class="no">Refuse</button></div>
 <div id="feed"></div>
-<div id="status" class="glass">Agent working…</div>
 <form id="bar" class="glass">
   <img src="logo.svg" alt=""><b>School Agent</b>
   <div class="mode"><button type="button" data-mode="ask" class="on">Ask</button><button type="button" data-mode="auto">Autonomous</button></div>
@@ -57,11 +79,23 @@
 </form>
 <script>
   const $ = (id) => document.getElementById(id);
-  fetch("/api/config").then((r) => r.json()).then(({ viewerPort }) => {
-    $("camera").src = `${location.protocol}//${location.hostname}:${viewerPort}`;
-  });
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).then((r) => r.json());
 
-  const MAX = 12;
+  // ---- cameras: behind the bot by default, first person on demand
+  let ports = {};
+  fetch("/api/config").then((r) => r.json()).then((c) => {
+    ports = { first: c.viewerPort, third: c.thirdPersonPort };
+    if (!ports.third || !ports.first) $("views").style.display = "none";
+    setView(localStorage.view && ports[localStorage.view] ? localStorage.view : ports.third ? "third" : "first");
+  });
+  function setView(view) {
+    localStorage.view = view;
+    $("camera").src = `${location.protocol}//${location.hostname}:${ports[view]}`;
+    document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  }
+  document.querySelectorAll("#views button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+
+  // ---- ask / autonomous
   let mode = "ask";
   const placeholders = { ask: "Tell the bot what to do…", auto: "Give the bot a goal, e.g. build a small shelter…" };
   document.querySelectorAll(".mode button").forEach((b) => (b.onclick = () => {
@@ -70,39 +104,90 @@
     $("text").placeholder = placeholders[mode];
     $("text").focus();
   }));
-  $("stop").onclick = () => fetch("/api/stop", { method: "POST" });
-  const add = (type, text) => {
+
+  // ---- feed: each order shows … until its pong (order-done) arrives
+  const MAX = 12;
+  const ticks = new Map();
+  const add = (type, text, id) => {
     const div = document.createElement("div");
     div.className = `msg glass ${type}`;
     div.textContent = text;
+    if (type === "you" && id) {
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      tick.textContent = "…";
+      div.append(tick);
+      ticks.set(id, tick);
+    }
     $("feed").append(div);
     while ($("feed").children.length > MAX) $("feed").firstChild.remove();
   };
 
-  new EventSource("/api/events").onmessage = (e) => {
-    const ev = JSON.parse(e.data);
-    if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
-    if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
-    if (ev.type === "status") {
-      const st = ev.status;
-      document.body.classList.toggle("running", Boolean(st.running));
-      $("status").textContent = st.mode === "auto" ? `Autonomous mode · step ${st.step}/${st.maxSteps}` : "Agent working…";
-      return;
+  // ---- health lights: one ping/pong per part of School Agent
+  const LABELS = { link: "Link", minecraft: "Minecraft", bot: "Bot", camera: "Camera", model: "Model", mcp: "MCP" };
+  let health = {};
+  let linkOk = false;
+  function drawHealth() {
+    const all = { link: { ok: linkOk, detail: linkOk ? "live" : "reconnecting…" }, ...health };
+    $("health").innerHTML = "";
+    for (const [name, h] of Object.entries(all)) {
+      const el = document.createElement("span");
+      el.className = `light ${h.ok ? "ok" : "bad"}`;
+      el.title = `${LABELS[name] ?? name}: ${h.detail ?? ""}${h.ms !== undefined ? ` (${h.ms} ms)` : ""}`;
+      el.innerHTML = `<i></i>${LABELS[name] ?? name}${h.ok && h.ms !== undefined ? ` <small>${h.ms} ms</small>` : ""}`;
+      $("health").append(el);
     }
-    if (ev.type === "config") return;
-    add(ev.type, ev.who && ev.type === "you" ? `${ev.who}: ${ev.text}` : ev.text);
-  };
+    document.body.classList.toggle("offline", !linkOk);
+  }
 
-  const answer = (ok) => fetch("/api/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ok }) });
-  $("yes").onclick = () => answer(true);
-  $("no").onclick = () => answer(false);
+  // ---- live link with heartbeat: no ping for 25 s means the link is down
+  let lastPing = 0;
+  let events;
+  function connect() {
+    events?.close();
+    events = new EventSource("/api/events");
+    events.onopen = () => { linkOk = true; lastPing = Date.now(); drawHealth(); };
+    events.onerror = () => { linkOk = false; drawHealth(); };
+    events.onmessage = (e) => {
+      lastPing = Date.now();
+      const ev = JSON.parse(e.data);
+      if (ev.type === "ping") { if (!linkOk) { linkOk = true; drawHealth(); } return; }
+      if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
+      if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
+      if (ev.type === "order-done") { const t = ticks.get(ev.id); if (t) t.textContent = ev.ok ? "✓" : "✗"; return; }
+      if (ev.type === "config") return;
+      if (ev.type === "status") return showStatus(ev.status);
+      add(ev.type, ev.type === "you" ? `${ev.who}: ${ev.text}` : ev.text, ev.id);
+    };
+  }
+  connect();
+  setInterval(() => {
+    if (Date.now() - lastPing > 25_000) { linkOk = false; drawHealth(); connect(); lastPing = Date.now(); }
+  }, 5_000);
+  drawHealth();
 
+  function showStatus(st) {
+    health = st.health ?? {};
+    drawHealth();
+    const p = st.progress;
+    document.body.classList.toggle("running", Boolean(st.running || p));
+    let text = st.mode === "auto" ? `Autonomous · step ${st.step}/${st.maxSteps}` : "Agent working…";
+    if (p) text += ` · building ${p.done}/${p.total}`;
+    $("status-text").textContent = text;
+    $("progress").style.display = p ? "block" : "none";
+    if (p) $("progress").firstElementChild.style.width = `${Math.round((p.done / p.total) * 100)}%`;
+  }
+
+  // ---- actions
+  $("yes").onclick = () => post("/api/approve", { ok: true });
+  $("no").onclick = () => post("/api/approve", { ok: false });
+  $("stop").onclick = () => post("/api/stop");
   $("bar").onsubmit = (e) => {
     e.preventDefault();
     const text = $("text").value.trim();
     if (!text) return;
     $("text").value = "";
-    fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode }) });
+    post("/api/command", { text, mode }).catch(() => add("error", "The server did not answer: the order was not received."));
   };
 </script>
 </body>

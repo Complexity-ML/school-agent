@@ -7,7 +7,7 @@ import { mcpHandler } from "./mcp.js";
 const YES = ["yes", "y", "ok", "oui"];
 const NO = ["no", "n", "non"];
 
-export function startPanel({ port, viewerPort, hub, teacher, stopMoving }) {
+export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, stopMoving }) {
   const app = express();
   app.use(express.json({ limit: "200kb" }));
 
@@ -20,7 +20,7 @@ export function startPanel({ port, viewerPort, hub, teacher, stopMoving }) {
 
   app.use(express.static(fileURLToPath(new URL("../public", import.meta.url))));
 
-  app.get("/api/config", (_req, res) => res.json({ viewerPort, teacher }));
+  app.get("/api/config", (_req, res) => res.json({ viewerPort, thirdPersonPort, teacher }));
   app.get("/api/status", (_req, res) => res.json(hub.status()));
   app.get("/api/agent", (_req, res) => res.json(hub.describe()));
   app.put("/api/agent", (req, res) => res.json(hub.setConfig({ ...req.body, source: "the teacher panel" })));
@@ -33,7 +33,12 @@ export function startPanel({ port, viewerPort, hub, teacher, stopMoving }) {
     send({ type: "status", status: hub.status() });
     if (hub.gate.pending) send({ type: "approval", text: hub.gate.pending.description });
     const unsubscribe = hub.subscribe(send);
-    req.on("close", unsubscribe);
+    // Heartbeat: if the page stops receiving these, it knows the link is down.
+    const heartbeat = setInterval(() => send({ type: "ping", time: Date.now() }), 10_000);
+    req.on("close", () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
   });
 
   // The teacher's chat: orders, goals, messages during a mission, and yes/no for approvals.
@@ -48,8 +53,8 @@ export function startPanel({ port, viewerPort, hub, teacher, stopMoving }) {
       hub.emitStatus();
       return res.json({ answered: true });
     }
-    res.json({ ok: true });
-    hub.submit(teacher, text, { mode: req.body?.mode === "auto" ? "auto" : "ask", source: "panel" });
+    const order = hub.submit(teacher, text, { mode: req.body?.mode === "auto" ? "auto" : "ask", source: "panel" });
+    res.json({ received: true, id: order.id }); // pong: the order is received, its id follows it
   });
 
   app.post("/api/approve", (req, res) => {

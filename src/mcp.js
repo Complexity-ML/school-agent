@@ -49,6 +49,8 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
         approval: z.array(z.string()).optional().describe("Tools that wait for the teacher's approval"),
         forbiddenBlocks: z.array(z.string()).optional(),
         maxSteps: z.number().int().min(1).max(50).optional(),
+        autoEat: z.boolean().optional().describe("Reflex: eat when hungry"),
+        selfDefense: z.boolean().optional().describe("Reflex: fight monsters that come close"),
       },
     },
     async (changes) => text(hub.setConfig({ ...changes, source: "an MCP client" })),

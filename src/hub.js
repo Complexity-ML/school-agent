@@ -46,7 +46,10 @@ export class Hub {
   }
 
   activity(limit = 30) {
-    return this.history.slice(-limit).map(({ time, type, who, text }) => ({ time: new Date(time).toISOString(), type, who, text }));
+    return this.history
+      .filter((e) => e.type !== "order-done")
+      .slice(-limit)
+      .map(({ time, id, type, who, text }) => ({ time: new Date(time).toISOString(), order: id, type, who, text }));
   }
 
   // ---- status, like Plateau's get_status
@@ -64,11 +67,36 @@ export class Hub {
       startedAt: r ? new Date(r.startedAt).toISOString() : null,
       pendingApproval: this.gate.pending?.description ?? null,
       cards: this.cards,
+      progress: this.progress ?? null,
+      health: this.health ?? {},
     };
   }
 
   emitStatus() {
     this.emit({ type: "status", status: this.status() });
+  }
+
+  setHealth(health) {
+    this.health = health;
+    this.emitStatus();
+  }
+
+  // Building progress, shown live ("block 34/120").
+  setProgress(progress) {
+    this.progress = progress.done >= progress.total ? null : progress;
+    const now = Date.now();
+    if (!this.progress || !this.lastProgress || now - this.lastProgress > 400) {
+      this.lastProgress = now;
+      this.emitStatus();
+    }
+  }
+
+  // A reflex acted on its own (eating, self-defence).
+  reflex(text) {
+    if (text === this.lastReflex && Date.now() - this.lastReflexAt < 5000) return;
+    this.lastReflex = text;
+    this.lastReflexAt = Date.now();
+    this.emit({ type: "info", text });
   }
 
   setCard(name, status, message = "") {
@@ -100,11 +128,25 @@ export class Hub {
 
   // ---- orders
   // Returns the agent's answer. mode: "ask" (one order) or "auto" (a goal).
-  async submit(requester, text, { mode = "ask", source = "panel" } = {}) {
+  //
+  // Ping/pong: every order gets an id. The "you" event is the acknowledgement (ping
+  // received); the "order-done" event with the same id closes it (pong), ok or not.
+  submit(requester, text, options = {}) {
+    const id = (this.orderSeq = (this.orderSeq ?? 0) + 1);
+    const done = this.runOrder(id, requester, text, options);
+    done.then(
+      (answer) => this.emit({ type: "order-done", id, ok: !/^(Sorry|I'm not connected|I'm already|Stopped)/.test(answer) }),
+      () => this.emit({ type: "order-done", id, ok: false }),
+    );
+    done.id = id;
+    return done;
+  }
+
+  async runOrder(id, requester, text, { mode = "ask", source = "panel" } = {}) {
     const autonomous = mode === "auto";
-    this.emit({ type: "you", who: requester, text: autonomous ? `Goal: ${text}` : text });
+    this.emit({ type: "you", id, who: requester, text: autonomous ? `Goal: ${text}` : text });
     const reply = (message, type = "bot") => {
-      this.emit({ type, who: this.store.get().name, text: message });
+      this.emit({ type, id, who: this.store.get().name, text: message });
       this.chat(message);
       return message;
     };
