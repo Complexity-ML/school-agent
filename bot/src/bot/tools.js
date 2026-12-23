@@ -12,7 +12,7 @@ import { placeAt } from "./place.js";
 import { MOVES } from "./strategy.js";
 import { lookUp } from "../agent/wiki.js";
 import { makeTactics } from "./tactics.js";
-import { hunt } from "./hunt.js";
+import { HUNTED, hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
 import { climbStraight, stepUp, wayOut } from "./climb.js";
 import { digDown } from "./shaft.js";
@@ -104,6 +104,7 @@ export const TOOL_DEFINITIONS = [
   ),
   fn("hunt", "Hunt animals for food: run after the nearest one, kill it and pick up its meat, until `count` more meat is carried.", {
     count: { type: "integer", minimum: 1, maximum: 16 },
+    animal: { type: "string", enum: HUNTED, description: "Only this one, for its feathers or string; count is then a number of animals." },
   }),
   fn(
     "strategy",
@@ -128,7 +129,10 @@ export const TOOL_DEFINITIONS = [
     "Walk to a place the bot has not been to yet, the nearest to its base first, to find where the blocks of look_for are. It does not leave below min_health or min_food, nor without a weapon.",
     { look_for: { type: "string" }, min_health: { type: "integer", minimum: 1, maximum: 20 }, min_food: { type: "integer", minimum: 0, maximum: 20 } },
   ),
-  fn("reinforce_home", "Look after the finished house, a little at a time: repair the floor and the walls, and replace planks with stone."),
+  fn("reinforce_home", "Look after the finished house, a little at a time: repair the floor and the walls, and replace planks with stone.", {
+    blocks: { type: "integer", minimum: 1, maximum: 64, description: "Blocks placed per call (8)." },
+    keep: { type: "integer", minimum: 0, maximum: 64, description: "Stones kept for the tools (8)." },
+  }),
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
 
@@ -543,7 +547,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     // Upkeep of the finished house, a little at a time: what is missing is repaired and the planks give
     // way to stone, walls first. Fetches the stone it needs.
-    async reinforce_home() {
+    async reinforce_home({ blocks: perPass = 8, keep = 8 } = {}) {
       const { origin: o, built } = home?.get() ?? {};
       if (!built) return "My house is not finished yet: there is nothing to look after.";
       const origin = new Vec3(o.x, o.y, o.z);
@@ -563,15 +567,15 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const weak = () => blocks.filter((b) => bot.blockAt(origin.offset(b.x, b.y, b.z))?.name !== STRONG).length;
       const before = weak();
       if (!before) return "My house is in good shape: nothing to do.";
-      if (countItem(STRONG) <= STONE_RESERVE) return gather({ block: "stone", count: 8 });
-      await buildAt(origin, blocks, { partial: true, max: 8, reserve: STONE_RESERVE });
+      if (countItem(STRONG) <= Number(keep)) return gather({ block: "stone", count: 8 });
+      await buildAt(origin, blocks, { partial: true, max: Number(perPass), reserve: Number(keep) });
       const left = weak();
       if (left >= before) throw new Error("I could not reinforce my house this time.");
       return `House reinforced: ${blocks.length - left} of ${blocks.length} blocks are stone.`;
     },
 
-    hunt({ count = 2 }) {
-      return hunt(bot, count, shouldStop);
+    hunt({ count = 2, animal = "any" }) {
+      return hunt(bot, Number(count), shouldStop, animal || "any");
     },
 
     explore(limits) {
@@ -676,8 +680,7 @@ function frontOrigin(bot) {
   return bot.entity.position.floored().offset(dx * 2, 0, dz * 2);
 }
 
-// What the finished house is reinforced with, and how much of it stays for the tools.
+// What the finished house is reinforced with.
 const STRONG = "cobblestone";
 const HOME_NEAR = 24; // blocks from which the house is walked to before building
 const GIVE_UP = 5; // blocks in a row that could not be placed
-const STONE_RESERVE = 8;

@@ -8,6 +8,8 @@ const FAMILIES = {
   planks: /_planks$/,
   door: /^(?!iron_|\w*copper_)\w+_door$/,
   meat: /^(cooked_)?(beef|porkchop|mutton|chicken|rabbit)$/,
+  raw_meat: /^(beef|porkchop|mutton|chicken|rabbit)$/,
+  cooked_meat: /^cooked_(beef|porkchop|mutton|chicken|rabbit)$/,
 };
 
 export const isFamily = (name) => Object.hasOwn(FAMILIES, name);
@@ -23,9 +25,6 @@ export const variants = (byName, wanted) => (isFamily(wanted) ? Object.keys(byNa
 // Totals per family, for the rules: input.inventory.log < 8 counts every wood.
 export function familyTotals(counts) {
   const totals = {};
-  for (const [name, n] of counts) {
-    const family = familyOf(name);
-    if (family) totals[family] = (totals[family] ?? 0) + n;
-  }
+  for (const [name, n] of counts) for (const family of Object.keys(FAMILIES)) if (isA(name, family)) totals[family] = (totals[family] ?? 0) + n;
   return totals;
 }

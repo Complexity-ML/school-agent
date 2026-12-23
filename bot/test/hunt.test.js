@@ -14,6 +14,8 @@ test("hunts the nearest grown animal, not a young one, a monster or one it could
   assert.equal(nearestPrey(bot).id, 3);
   assert.equal(nearestPrey(bot, new Set([3])).id, 4);
   assert.equal(nearestPrey(bot, new Set([3, 4])), undefined);
+  assert.equal(nearestPrey(bot, new Set(), "cow").id, 4, "the animal the card asks for");
+  assert.equal(nearestPrey(bot, new Set(), "spider"), undefined);
 });
 
 test("the rules count every meat, raw or cooked", () => {
@@ -22,5 +24,5 @@ test("the rules count every meat, raw or cooked", () => {
     ["cooked_mutton", 1],
     ["rotten_flesh", 5],
   ]);
-  assert.deepEqual(familyTotals(counts), { meat: 3 });
+  assert.deepEqual(familyTotals(counts), { meat: 3, raw_meat: 2, cooked_meat: 1 });
 });

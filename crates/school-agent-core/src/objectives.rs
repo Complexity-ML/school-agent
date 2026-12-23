@@ -112,7 +112,7 @@ const GEMS: &str = "Pierres précieuses";
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
     let mut all = vec![
-        objective(STRATEGY, "defense", "Défense complète : 6 tactiques", "Les six tactiques de défense éprouvées, dans l'ordre de priorité. Chacune est une carte à modifier.", "",
+        objective(STRATEGY, "defense", "Défense complète", "Toutes les tactiques de défense éprouvées, dans l'ordre de priorité. Chacune est une carte à modifier.", "",
             combos().iter().filter(|c| c.pack).map(combo_card).collect()).first(),
     ];
     let combo = |theme, c: &'static Combo| objective(theme, &c.id, &c.label.fr, &c.why.fr, "", vec![combo_card(c)]);
@@ -129,6 +129,8 @@ pub fn objectives() -> Vec<Objective> {
         objective(SAFETY, "food", "Nourriture : 4 viandes", "Le bot chasse tant qu'il porte moins de 4 viandes, crues ou cuites ; il les mange tout seul quand il a faim.", "input.inventory.meat < 4",
             vec![("mc_hunt", json!({ "count": 2 }))]),
         objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
+        objective(SAFETY, "cooked_meat", "Viande cuite : dès que j'en ai de la crue", "Le bot cuit sa viande crue au four : cuite, elle nourrit environ trois fois plus et la vie remonte plus vite.", "input.inventory.raw_meat >= 1",
+            vec![("mc_smelt_item", json!({ "item": "cooked_meat", "count": 4 }))]),
         objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
             vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]),
         objective(WOOD, "planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.planks < 8",
@@ -161,6 +163,12 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_dig_block", json!({ "block": "iron_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "iron_ingot", "count": 3 }))]),
         objective(METALS, "shield", "Bouclier : 1", "Le bot fabrique un bouclier (1 lingot de fer, 6 planches) : il arrête les flèches et les explosions de creeper.", "input.sensors.hasShield == false",
             vec![("mc_craft_item", json!({ "item": "shield" }))]),
+        objective(TOOLS, "string", "Ficelle : 3", "Le bot chasse une araignée tant qu'il a moins de 3 ficelles, pour fabriquer un arc. Elles attaquent la nuit : mieux vaut une bonne épée.", "input.inventory.string < 3",
+            vec![("mc_hunt", json!({ "animal": "spider", "count": 1 }))]),
+        objective(TOOLS, "flint", "Silex : pour les flèches", "Le bot creuse du gravier tant qu'il a moins de 8 flèches : environ un bloc sur dix donne un silex.", "input.inventory.arrow < 8",
+            vec![("mc_dig_block", json!({ "block": "gravel", "count": 4 }))]),
+        objective(TOOLS, "feathers", "Plumes : pour les flèches", "Le bot chasse une poule tant qu'il a moins de 8 flèches.", "input.inventory.arrow < 8",
+            vec![("mc_hunt", json!({ "animal": "chicken", "count": 1 }))]),
         objective(TOOLS, "bow", "Arc : dès que j'ai 3 ficelles", "Les araignées laissent tomber de la ficelle. Avec 3 ficelles et 3 bâtons, le bot fabrique un arc.", "input.inventory.string >= 3",
             vec![("mc_craft_item", json!({ "item": "bow" }))]),
         objective(TOOLS, "arrows", "Flèches : dès que j'ai du silex", "Un silex (dans le gravier), un bâton et une plume (sur les poules) donnent 4 flèches.", "input.inventory.flint >= 1",

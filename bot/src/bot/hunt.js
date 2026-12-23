@@ -7,6 +7,7 @@ import { alarm, collectDrops, equipWeapon, waitFor } from "./survival.js";
 const { goals } = pathfinderPkg;
 
 const PREY = new Set(["cow", "pig", "sheep", "chicken", "rabbit", "mooshroom"]);
+export const HUNTED = ["any", "cow", "pig", "sheep", "chicken", "rabbit", "spider"]; // a spider only when asked for: its string
 const BABY = 16; // metadata index: a young one drops nothing
 const REACH = 3;
 const SWORD_MS = 650; // the sword recovers between two hits
@@ -19,35 +20,39 @@ const meat = (bot) =>
     .filter((i) => isA(i.name, "meat"))
     .reduce((n, i) => n + i.count, 0);
 
-export function nearestPrey(bot, lost = new Set()) {
+export function nearestPrey(bot, lost = new Set(), animal = "any") {
   const away = (e) => e.position.distanceTo(bot.entity.position);
   return Object.values(bot.entities)
-    .filter((e) => PREY.has(e.name) && e.metadata?.[BABY] !== true && !lost.has(e.id))
+    .filter((e) => (animal === "any" ? PREY.has(e.name) : e.name === animal) && e.metadata?.[BABY] !== true && !lost.has(e.id))
     .sort((a, b) => away(a) - away(b))[0];
 }
 
-export async function hunt(bot, count, shouldStop = () => false) {
+// `count`: meats to bring back, or animals when the card names one (feathers, string, wool).
+export async function hunt(bot, count, shouldStop = () => false, animal = "any") {
+  if (!HUNTED.includes(animal)) throw new Error(`I can hunt these: ${HUNTED.join(", ")}.`);
+  const named = animal !== "any";
   let got = 0; // counted after each animal: the bot may eat some on the way
   const lost = new Set(); // done with: down, or out of reach (across water, down a hole...)
   let legs = 0;
   while (got < count && !shouldStop()) {
     const danger = alarm(bot);
-    if (danger) return `Stopped hunting with ${got} meat: ${danger}.`;
-    const prey = nearestPrey(bot, lost);
+    if (danger) return `Stopped hunting with ${got} ${named ? animal : "meat"}: ${danger}.`;
+    const prey = nearestPrey(bot, lost, animal);
     if (!prey) {
       if (legs++ === LEGS) break;
-      await wander(bot, "animals");
+      await wander(bot, named ? `a ${animal}` : "animals");
       continue;
     }
     const before = meat(bot);
     if (await chase(bot, prey, shouldStop)) {
       // At arm's length the meat often lands in the bot's hands by itself.
-      if (!(await waitFor(bot.inventory, "updateSlot", () => meat(bot) > before, 700))) await collectDrops(bot, prey.position.floored());
-      got += Math.max(0, meat(bot) - before);
+      const landed = await waitFor(bot.inventory, "updateSlot", () => meat(bot) > before, 700);
+      if (named || !landed) await collectDrops(bot, prey.position.floored());
+      got += named ? 1 : Math.max(0, meat(bot) - before);
     }
     lost.add(prey.id); // down, even if its body is still there, or out of reach
   }
-  return got ? `Hunted ${got} meat.` : "I found no animal around yet: I will look further next time.";
+  return got ? `Hunted ${got} ${named ? animal : "meat"}.` : `I found no ${named ? animal : "animal"} around yet: I will look further next time.`;
 }
 
 // One run from the first step to the last hit. True when the animal is down.
