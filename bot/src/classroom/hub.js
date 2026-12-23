@@ -7,6 +7,7 @@ import { TOOL_DEFINITIONS } from "../bot/tools.js";
 
 const REFUSED = /^(The teacher did not approve|My rules forbid|The tool .* is not one of my cards)/;
 const FAILED = /^(Failed:|Unknown tool|The arguments were not valid)/;
+const orderOk = (answer) => !/^(Sorry|I'm not connected|I'm already|Stopped)/.test(answer);
 
 export class Hub {
   constructor({ store, gate, env = {}, chat = () => {}, log = () => {} }) {
@@ -24,9 +25,11 @@ export class Hub {
     store.onChange((config) => this.emit({ type: "config", config }));
   }
 
-  attach(agent, executors) {
+  // ping() resolves true when the Minecraft server answers (pong).
+  attach(agent, executors, { ping = async () => true } = {}) {
     this.agent = agent;
     this.executors = executors;
+    this.ping = ping;
     this.emitStatus();
   }
 
@@ -135,7 +138,7 @@ export class Hub {
     const id = (this.orderSeq = (this.orderSeq ?? 0) + 1);
     const done = this.runOrder(id, requester, text, options);
     done.then(
-      (answer) => this.emit({ type: "order-done", id, ok: !/^(Sorry|I'm not connected|I'm already|Stopped)/.test(answer) }),
+      (answer) => this.emit({ type: "order-done", id, ok: orderOk(answer) }),
       () => this.emit({ type: "order-done", id, ok: false }),
     );
     done.id = id;
@@ -210,6 +213,30 @@ export class Hub {
       this.emit({ type: "approval-done" });
       this.emitStatus();
     }
+  }
+
+  // For callers that need the outcome (the School Agent engine, through MCP): waits for the
+  // order to finish and says whether it worked.
+  async order(requester, text, options = {}) {
+    const offline = await this.checkPing();
+    if (offline) return offline;
+    const result = await this.submit(requester, text, options);
+    return { ok: orderOk(result), result };
+  }
+
+  // Runs one tool directly, like a "!tool {json}" command, and waits for it.
+  async useTool(requester, name, args = {}) {
+    const offline = await this.checkPing();
+    if (offline) return offline;
+    const result = await this.submit(requester, `!${name} ${JSON.stringify(args)}`, { source: "mcp" });
+    return { ok: orderOk(result) && !REFUSED.test(result) && !FAILED.test(result), result };
+  }
+
+  // Ping/pong before acting: no answer means a clear failure, not a silent wait.
+  async checkPing() {
+    if (!this.agent) return { ok: false, result: "I'm not connected to the world yet." };
+    if (!(await this.ping())) return { ok: false, result: "The Minecraft server did not answer the ping." };
+    return null;
   }
 
   finishCard(name, result) {

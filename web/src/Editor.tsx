@@ -31,6 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BotCamera } from "./BotCamera";
 import { api, type Palette, type SourceCard, type Catalog, type Project } from "./api";
 import { CanvasDoc, newId, useConnected, usePeers, useYMap, useYRecord, type BoundsLive, type CardLive, type RunEntry, type WireLive } from "./collab";
 import { payloadOf } from "./bindings";
@@ -470,9 +471,12 @@ function Canvas({
   const addCard = (kindId: string,source?:SourceCard) => {
     const kind = kindOf(kindId)!;
     const p = viewCenter();
-    const jitter = () => Math.round((Math.random() - 0.5) * 80);
     const id = newId("c");
-    const card: CardInstance = { id, kind: kindId, label: source?.label ?? kind.label, x: p.x - 100 + jitter() + (cd.cards.size % 5) * 40, y: p.y - 35 + jitter() + (cd.cards.size % 5) * 110, config: source?.config ?? {} };
+    // Les cartes s'alignent : à droite de la carte sélectionnée, sinon de la plus à droite.
+    const all = Array.from(cd.cards.values());
+    const after = (selectedCard && cd.cards.get(selectedCard.id)) || all.reduce<CardInstance | undefined>((a, c) => (!a || c.x > a.x ? c : a), undefined);
+    const at = after ? { x: after.x + 260, y: after.y } : { x: Math.round(p.x - 100), y: Math.round(p.y - 35) };
+    const card: CardInstance = { id, kind: kindId, label: source?.label ?? kind.label, x: at.x, y: at.y, config: source?.config ?? {} };
     const zone = Array.from(cd.zones.values()).find((z) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height);
     if (zone) card.zoneId = zone.id;
     cd.cards.set(id, card);
@@ -724,6 +728,7 @@ function Canvas({
                 ))}
             </ViewportPortal>
           </ReactFlow>
+          <BotCamera />
           {cards.length === 0 && zones.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center text-sm text-muted-foreground">
               {readonly ? "Ce projet est vide." : "Ajoutez une zone ou une carte depuis la palette de gauche."}

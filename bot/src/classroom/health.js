@@ -25,7 +25,7 @@ export function startHealth({ bot, env, getConfig, viewerPort, panelPort, onUpda
     minecraft: () =>
       timed(async () => {
         if (!bot.entity) throw new Error("not connected");
-        const answered = await withTimeout(serverReady(bot, 2000).then(() => true), 2500, "the server");
+        const answered = await withTimeout(serverReady(bot, 2000).then((ok) => ok || Promise.reject(new Error("no pong"))), 2500, "the server");
         if (!answered) throw new Error("no pong");
         return `tab ping ${bot.player?.ping ?? "?"} ms`;
       }),

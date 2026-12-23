@@ -15,6 +15,9 @@ const text = (value) => ({ content: [{ type: "text", text: typeof value === "str
 
 const MCP_USER = "MCP client";
 
+// Result for callers that chain actions (the School Agent engine): text plus { ok, result }.
+const outcome = (value) => ({ ...text(value.result), structuredContent: value });
+
 export function buildMcpServer(hub, { stopMoving } = {}) {
   const server = new McpServer({ name: "school-agent", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
@@ -69,7 +72,27 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
       description: "Give the agent one order in plain language and wait for its answer (it may wait for the teacher's approval).",
       inputSchema: { order: z.string().min(1).max(500) },
     },
-    async ({ order }) => text(await hub.submit(MCP_USER, order, { source: "mcp" })),
+    async ({ order }) => outcome(await hub.order(MCP_USER, order, { source: "mcp" })),
+  );
+
+  server.registerTool(
+    "use_tool",
+    {
+      title: "Use one tool",
+      description: "Run one of the bot's tools directly (no model), with its arguments, and wait for the result. The tools and their arguments are those of get_agent's availableTools.",
+      inputSchema: { tool: z.string().min(1).max(40), args: z.record(z.string(), z.unknown()).optional() },
+    },
+    async ({ tool, args }) => outcome(await hub.useTool(MCP_USER, tool, args ?? {})),
+  );
+
+  server.registerTool(
+    "run_goal",
+    {
+      title: "Run a goal",
+      description: "Run the agent in autonomous mode on a goal and wait until it ends (goal reached, impossible, or stopped). Returns its summary.",
+      inputSchema: { goal: z.string().min(1).max(500) },
+    },
+    async ({ goal }) => outcome(await hub.order(MCP_USER, goal, { mode: "auto", source: "mcp" })),
   );
 
   server.registerTool(

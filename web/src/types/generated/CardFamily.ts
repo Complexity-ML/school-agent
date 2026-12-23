@@ -3,4 +3,4 @@
 /**
  * Famille de carte (couleur de l'icône, rangement dans la palette).
  */
-export type CardFamily = "trigger" | "data" | "compute" | "agent" | "logic" | "output" | "automation";
+export type CardFamily = "trigger" | "minecraft" | "data" | "compute" | "agent" | "logic" | "output" | "automation";

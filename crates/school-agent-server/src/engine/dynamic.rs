@@ -109,6 +109,13 @@ pub fn resolve(
                     | "size"
                     | "notice"
                     | "context"
+                    | "player"
+                    | "block"
+                    | "item"
+                    | "message"
+                    | "plan"
+                    | "order"
+                    | "goal"
             ) {
                 continue;
             }

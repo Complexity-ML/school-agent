@@ -121,18 +121,19 @@ function countOf(bot, id) {
 // a ping arrives after it has processed everything sent before (the craft clicks) and
 // sent the resulting inventory updates. No guessed delays.
 let pingId = 0;
+// Resolves true when the server answered the ping (pong), false after timeoutMs.
 export function serverReady(bot, timeoutMs = 3000) {
   return new Promise((resolve) => {
     const id = ++pingId;
-    const timer = setTimeout(done, timeoutMs);
+    const timer = setTimeout(() => done(false), timeoutMs);
     function onPong(packet) {
       const got = Array.isArray(packet.id) ? packet.id[1] : Number(packet.id);
-      if (got === id) done();
+      if (got === id) done(true);
     }
-    function done() {
+    function done(answered) {
       clearTimeout(timer);
       bot._client.removeListener("ping_response", onPong);
-      resolve();
+      resolve(answered);
     }
     bot._client.on("ping_response", onPong);
     bot._client.write("ping_request", { id: [0, id] });

@@ -1,0 +1,30 @@
+diff --git a/node_modules/prismarine-viewer/lib/mineflayer.js b/node_modules/prismarine-viewer/lib/mineflayer.js
+index 06634bf..4deb0a1 100644
+--- a/node_modules/prismarine-viewer/lib/mineflayer.js
++++ b/node_modules/prismarine-viewer/lib/mineflayer.js
+@@ -1,7 +1,7 @@
+ const EventEmitter = require('events')
+ const { WorldView } = require('../viewer')
+ 
+-module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, prefix = '' }) => {
++module.exports = (bot, { viewDistance = 6, firstPerson = false, follow = false, port = 3000, prefix = '' }) => {
+   const express = require('express')
+ 
+   const app = express()
+@@ -61,6 +61,16 @@ module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, pre
+     }
+ 
+     function botPosition () {
++      if (follow) {
++        // Vue « derrière le bot » : le corps du bot est dessiné, puis la caméra se place
++        // 4 blocs derrière lui et un peu au-dessus, tournée dans son sens, légèrement vers le bas.
++        const { position: p, yaw } = bot.entity
++        socket.emit('position', { pos: p, yaw, addMesh: true })
++        const behind = { x: p.x + Math.sin(yaw) * 4, y: p.y + 1, z: p.z + Math.cos(yaw) * 4 }
++        socket.emit('position', { pos: behind, yaw, pitch: -0.35 })
++        worldView.updatePosition(p)
++        return
++      }
+       const packet = { pos: bot.entity.position, yaw: bot.entity.yaw, addMesh: true }
+       if (firstPerson) {
+         packet.pitch = bot.entity.pitch

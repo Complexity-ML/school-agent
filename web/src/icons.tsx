@@ -85,6 +85,7 @@ export function Icon({ name, size = 16, color = "currentColor" }: { name: string
 
 export const FAMILY_COLOR: Record<string, string> = {
   trigger: "#9A6406",
+  minecraft: "#3D7A2E",
   data: "#2457C5",
   compute: "#0E7C86",
   agent: "#6A3FC4",

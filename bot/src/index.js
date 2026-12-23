@@ -10,7 +10,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { startReflexes } from "./bot/survival.js";
+import { serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
@@ -58,7 +58,7 @@ if (!getClient(store.get().provider)) {
 bot.once("spawn", () => {
   bot.pathfinder.setMovements(new Movements(bot));
   if (viewerPort) startViewer(bot, { port: viewerPort, firstPerson: true });
-  if (thirdPersonPort) startViewer(bot, { port: thirdPersonPort, firstPerson: false });
+  if (thirdPersonPort) startViewer(bot, { port: thirdPersonPort, follow: true });
   const executors = makeExecutors(bot, {
     onProgress: (p) => hub.setProgress(p),
     shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
@@ -71,7 +71,7 @@ bot.once("spawn", () => {
     gate,
     log: (line) => console.log(`  ${line}`),
   });
-  hub.attach(agent, executors);
+  hub.attach(agent, executors, { ping: () => serverReady(bot) });
   startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
   console.log(`Connected as ${bot.username}.`);
   bot.chat(`Hi, I'm ${store.get().name}! Start a message with "${prefix}" and tell me what to do.`);

@@ -74,6 +74,6 @@ test("the MCP server is closed: School Agent tools only, and none can approve", 
   const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
   const server = buildMcpServer(hub);
   const names = Object.keys(server._registeredTools).sort();
-  assert.deepEqual(names, ["get_activity", "get_agent", "get_status", "look_around", "send_order", "start_goal", "stop", "update_agent"]);
+  assert.deepEqual(names, ["get_activity", "get_agent", "get_status", "look_around", "run_goal", "send_order", "start_goal", "stop", "update_agent", "use_tool"]);
   assert.ok(!names.some((n) => /approv/.test(n)));
 });

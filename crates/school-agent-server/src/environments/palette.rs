@@ -35,7 +35,15 @@ pub fn builtins(beta: bool) -> Vec<&'static str> {
         "condition",
         "wait",
         "human_approval",
+        // Agent du bot (Nebius Token Factory).
+        "agent_order",
+        "agent_goal",
     ];
+    // Une carte par outil du bot Minecraft.
+    ids.extend([
+        "mc_look_around", "mc_inventory", "mc_come_to_player", "mc_follow_player", "mc_go_to", "mc_dig_block",
+        "mc_place_block", "mc_craft_item", "mc_eat", "mc_build_plan", "mc_say", "mc_stop",
+    ]);
     if beta {
         ids.extend(["bounds", "verify"])
     }

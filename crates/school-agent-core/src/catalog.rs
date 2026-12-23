@@ -11,6 +11,8 @@ use crate::wires::PortType;
 #[ts(export)]
 pub enum CardFamily {
     Trigger,
+    /// Actions du bot dans le monde Minecraft.
+    Minecraft,
     Data,
     Compute,
     Agent,
@@ -21,8 +23,9 @@ pub enum CardFamily {
 }
 
 impl CardFamily {
-    pub const ALL: [CardFamily; 7] = [
+    pub const ALL: [CardFamily; 8] = [
         CardFamily::Trigger,
+        CardFamily::Minecraft,
         CardFamily::Data,
         CardFamily::Compute,
         CardFamily::Agent,
@@ -34,6 +37,7 @@ impl CardFamily {
     pub fn label(self) -> &'static str {
         match self {
             CardFamily::Trigger => "Déclencheurs",
+            CardFamily::Minecraft => "Minecraft",
             CardFamily::Data => "Données",
             CardFamily::Compute => "Calcul",
             CardFamily::Agent => "Agents",
@@ -186,6 +190,56 @@ pub fn catalog() -> Vec<CardKind> {
                  field("cron", "Expression cron", ConfigFieldKind::Text, json!("0 8 * * 1-5")),
                  field("fuseau", "Fuseau horaire", ConfigFieldKind::Text, json!("Europe/Paris")),
              ], free, false),
+        // ---- Minecraft : une carte par outil du bot (bot/src/bot/tools.js), même nom après « mc_ ».
+        card("mc_look_around", Minecraft, "Observer", "Position du bot, vie, faim, joueurs, blocs et dangers autour de lui.", "search",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
+        card("mc_inventory", Minecraft, "Inventaire", "Les objets que porte le bot.", "queue",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
+        card("mc_come_to_player", Minecraft, "Venir vers un joueur", "Le bot marche jusqu'au joueur.", "human",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("player", "Joueur", ConfigFieldKind::Text, json!(""))], free, false),
+        card("mc_follow_player", Minecraft, "Suivre un joueur", "Le bot suit le joueur jusqu'à la carte Arrêter.", "human",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("player", "Joueur", ConfigFieldKind::Text, json!(""))], free, false),
+        card("mc_go_to", Minecraft, "Aller à", "Le bot marche jusqu'aux coordonnées.", "out",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("x", "x", ConfigFieldKind::Number, json!(0)),
+                 field("y", "y", ConfigFieldKind::Number, json!(64)),
+                 field("z", "z", ConfigFieldKind::Number, json!(0)),
+             ], free, false),
+        card("mc_dig_block", Minecraft, "Miner", "Le bot casse les blocs les plus proches de ce type avec le bon outil et ramasse ce qui tombe.", "tool",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("block", "Bloc (ex. oak_log, stone)", ConfigFieldKind::Text, json!("oak_log")),
+                 field("count", "Nombre", ConfigFieldKind::Number, json!(1)),
+             ], free, false),
+        card("mc_place_block", Minecraft, "Poser un bloc", "Le bot pose un bloc de son inventaire à côté de lui.", "plus",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("block", "Bloc", ConfigFieldKind::Text, json!("oak_planks"))], free, false),
+        card("mc_craft_item", Minecraft, "Fabriquer", "Le bot fabrique l'objet, à l'établi s'il en faut un, et dit ce qui manque.", "compute",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("item", "Objet (ex. oak_planks, wooden_pickaxe)", ConfigFieldKind::Text, json!("oak_planks")),
+                 field("count", "Nombre", ConfigFieldKind::Number, json!(1)),
+             ], free, false),
+        card("mc_eat", Minecraft, "Manger", "Le bot mange la meilleure nourriture de son inventaire.", "check",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
+        card("mc_build_plan", Minecraft, "Construire un plan", "Le bot construit le plan en couches de texte, 2 blocs devant lui.", "pencil",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("plan", "Plan", ConfigFieldKind::LongText, json!("legend: P=oak_planks .=air\nlayer 1:\nPPP\nP.P\nPPP"))], free, false),
+        card("mc_say", Minecraft, "Parler", "Le bot écrit un message dans le chat du jeu.", "out",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![field("message", "Message", ConfigFieldKind::Text, json!("Bonjour !"))], free, false),
+        card("mc_stop", Minecraft, "Arrêter le bot", "Le bot s'arrête de marcher et de suivre.", "stop",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
+        // ---- Agent Nebius du bot (bot/src/agent).
+        card("agent_order", Agent, "Ordre à l'agent", "L'agent du bot (modèle sur Nebius Token Factory) reçoit un ordre en langage courant et choisit lui-même ses outils.", "agent",
+             vec![port("in", "Départ", Event)], vec![port("out", "Réponse", Event)],
+             vec![field("order", "Ordre", ConfigFieldKind::LongText, json!("Coupe 3 bûches de chêne."))], free, false),
+        card("agent_goal", Agent, "Mission autonome", "L'agent du bot enchaîne ses outils seul jusqu'à atteindre l'objectif ou s'arrêter.", "agent",
+             vec![port("in", "Départ", Event)], vec![port("out", "Bilan", Event)],
+             vec![field("goal", "Objectif", ConfigFieldKind::LongText, json!("Fabrique une pioche en bois."))], free, false),
         card("source_event",Trigger,"Événement associé","Reçoit un événement transmis au point de réception de la carte. Aucun abonnement externe automatique.","trigger",vec![],vec![port("out","Événement",Event)],vec![inbound()],free,false),
         card("source_resource",Data,"Projection de champs","Extrait des données reçues les champs décrits par la source. Aucune lecture de lignes distantes.","data",vec![port("in","Objet ou liste",Event)],vec![port("out","Lignes",Table)],vec![],free,false),
         card("source_action",Compute,"Lecture du service","Appelle une opération de lecture du service avec les champs reçus.","api",vec![port("in","Paramètres",Event)],vec![port("out","Résultat",Event)],vec![],free,false),
