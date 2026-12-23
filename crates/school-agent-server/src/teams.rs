@@ -267,5 +267,6 @@ pub async fn delete_project(
     if r.rows_affected() == 0 {
         return Err(bad("Droits insuffisants ou exécution en cours"));
     }
+    s.rooms.forget(id).await;
     Ok(StatusCode::NO_CONTENT)
 }

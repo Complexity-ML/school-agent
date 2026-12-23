@@ -31,21 +31,24 @@ export function placeNow(bot, reference, face) {
 // Places one block at an exact position, leaning on any solid neighbour. `quick`: no time to turn the head.
 export async function placeAt(bot, pos, name, creative, quick = false) {
   const carried = () => bot.inventory.items().find((i) => isA(i.name, name));
-  let item = carried();
-  if (!item && creative) {
+  if (!carried() && creative) {
     const Item = (await import("prismarine-item")).default(bot.registry);
     await bot.creative.setInventorySlot(36, new Item(bot.registry.itemsByName[variants(bot.registry.itemsByName, name)[0]].id, 64));
-    item = carried();
   }
-  if (!item) throw new Error(`no ${name}`);
+  if (!carried()) throw new Error(`no ${name}`);
   if (occupies(bot.entity.position, pos)) {
     // The bot stands (even partly) in the cell: the server would refuse the block. Step out of the way.
     await travel(bot, new goals.GoalInvert(new goals.GoalNear(pos.x, pos.y, pos.z, 2)), "a spot out of the way", 10000);
   } else if (bot.entity.position.floored().distanceTo(pos) > 4) {
     await travel(bot, new goals.GoalNear(pos.x, pos.y, pos.z, 3), "the build spot", 15000);
   }
-  bot.placing = true; // the hand is taken: no sword until the block is down
+  await bot.meal?.catch(() => {});
+  bot.placing = true; // the hand is taken: no sword and no bite until the block is down
   try {
+    // Looked up now, not before walking: equip() takes whatever is in the slot the item had, and on the
+    // way the bag changes. It once held out an apple to build a wall.
+    const item = carried();
+    if (!item) throw new Error(`no ${name}`);
     await bot.equip(item, "hand");
     for (const [dx, dy, dz] of FACES) {
       const neighbour = bot.blockAt(pos.offset(dx, dy, dz));

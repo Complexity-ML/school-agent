@@ -19,6 +19,7 @@ function fakeBot(world, feet) {
     dig: async (block) => world.delete(`${block.position.x},${block.position.y},${block.position.z}`),
     digTime: () => 0,
     stopDigging: () => {},
+    inventory: { items: () => [table] },
     placeBlock: async (below) => {
       const target = below.position.offset(0, 1, 0);
       world.set(`${target.x},${target.y},${target.z}`, "crafting_table");

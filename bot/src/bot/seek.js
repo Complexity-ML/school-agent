@@ -2,6 +2,7 @@
 // goes, then walk on to discover more of it.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { headUnderWater, surface } from "./breath.js";
 import { climbStraight } from "./climb.js";
 import { depthOf, digGallery } from "./gallery.js";
 import { fromTheGround, withTowers } from "./moves.js";
@@ -151,6 +152,7 @@ export async function climbTo(bot, y) {
   try {
     await withTowers(bot, async () => {
       while (bot.entity.position.y < y - 1) {
+        if (headUnderWater(bot)) await surface(bot); // a lake: up by swimming, the path finder sinks in it
         const { x, y: from, z } = bot.entity.position;
         await travel(bot, new goals.GoalNear(x, Math.min(y, from + LIFT), z, 2), "the surface", LEG_MS);
         if (bot.entity.position.y <= from) break;

@@ -695,7 +695,9 @@ export async function placeNearby(bot, item) {
     const here = bot.blockAt(target);
     // a snow layer is solid for mineflayer: clear it first, it breaks at once
     if (here.name === "snow") await digBlock(bot, here);
-    await bot.equip(item, "hand");
+    const now = bot.inventory.items().find((i) => i.name === item.name); // its slot may have changed
+    if (!now) return null;
+    await bot.equip(now, "hand");
     try {
       await bot.placeBlock(bot.blockAt(target.offset(0, -1, 0)), { x: 0, y: 1, z: 0 });
     } catch {
@@ -765,7 +767,7 @@ export async function eat(bot) {
   if (!food) throw new Error("I have nothing to eat.");
   const held = bot.heldItem;
   // One hand for both: no bite in the middle of a dig, no dig in the middle of a bite (digBlock).
-  for (let i = 0; i < 100 && bot.targetDigBlock; i++) await sleep(50);
+  for (let i = 0; i < 100 && (bot.targetDigBlock || bot.placing); i++) await sleep(50);
   bot.meal = bot.equip(food, "hand").then(() => bot.consume());
   try {
     await bot.meal;

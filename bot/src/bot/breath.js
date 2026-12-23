@@ -47,6 +47,11 @@ export function surface(bot) {
   return bot.surfacing;
 }
 
+// How far the body is from the middle of the column of `cell`. Straight up too: with a shoulder under the
+// edge of a tunnel, the bot pushed against the rock for minutes at the bottom of an open lake.
+const SLACK = 0.18; // the body is 0.6 wide: it no longer touches the next column
+export const offCenter = (at, cell) => Math.hypot(cell.x + 0.5 - at.x, cell.z + 0.5 - at.z);
+
 async function swimUp(bot) {
   const started = Date.now();
   bot.pathfinder?.setGoal(null);
@@ -59,7 +64,7 @@ async function swimUp(bot) {
         const way = wayToAir((p) => bot.blockAt(p), head);
         if (!way) return false; // closed in: swimming will not do, a strategy may dig its way out
         const next = way[1] ?? head.offset(0, 1, 0);
-        const aside = next.x !== head.x || next.z !== head.z;
+        const aside = offCenter(bot.entity.position, next) > SLACK;
         if (aside) await bot.lookAt(next.offset(0.5, 0.5, 0.5), true);
         bot.setControlState("forward", aside);
         bot.setControlState("jump", next.y >= head.y);

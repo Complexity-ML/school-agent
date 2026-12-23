@@ -86,6 +86,12 @@ impl Rooms {
         Ok(room)
     }
 
+    /// Projet supprimé : sans cela, sa salle essayait de l'enregistrer toutes les 2 s, sans fin.
+    /// Les connexions encore ouvertes se ferment d'elles-mêmes, faute de rôle.
+    pub async fn forget(&self, project: Uuid) {
+        self.rooms.lock().await.remove(&project);
+    }
+
     /// Fait vivre une connexion WebSocket dans la salle du projet.
     pub async fn serve(&self, room: Arc<Room>, socket: WebSocket, headers: axum::http::HeaderMap) {
         let conn = self.next_conn.fetch_add(1, Ordering::Relaxed);
