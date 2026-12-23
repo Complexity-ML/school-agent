@@ -2,6 +2,7 @@
 // goes, then walk on to discover more of it.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { variants } from "./families.js";
 import { fromTheGround } from "./moves.js";
 import { Alarmed, travel } from "./survival.js";
 
@@ -41,6 +42,44 @@ export async function seek(bot, ids, what, shouldStop = () => false) {
     }
   }
   return true;
+}
+
+// Exploring: the land around the base is cut into squares, visited from the nearest to the farthest.
+const PLACE = 48;
+export function nextPlace(base, { reached = [], missed = [] } = {}) {
+  const seen = new Set(["0,0", ...reached, ...missed]);
+  for (let ring = 1; ; ring++) {
+    const around = [];
+    for (let x = -ring; x <= ring; x++)
+      for (let z = -ring; z <= ring; z++) if (Math.max(Math.abs(x), Math.abs(z)) === ring && !seen.has(`${x},${z}`)) around.push({ x, z });
+    around.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+    if (around[0]) return { key: `${around[0].x},${around[0].z}`, x: base.x + around[0].x * PLACE, z: base.z + around[0].z * PLACE };
+  }
+}
+
+const WORTH_TELLING = ["coal_ore", "iron_ore", "copper_ore", "gold_ore", "diamond_ore", "log", "pumpkin", "melon", "sugar_cane", "bell"];
+const MISSES = 3; // places out of reach (sea, cliff) tried in one go
+
+// Walks to the next place it does not know. `memory` keeps the places from one call to the next.
+export async function explore(bot, memory, shouldStop = () => false) {
+  const base = memory.get()?.origin ?? memory.get()?.explored?.base ?? bot.entity.position.floored();
+  for (let miss = 0; miss < MISSES && !shouldStop(); miss++) {
+    const known = memory.get()?.explored ?? { base: { x: base.x, y: base.y, z: base.z }, reached: [], missed: [] };
+    const place = nextPlace(base, known);
+    const note = (list) => memory.set({ ...memory.get(), explored: { ...known, [list]: [...known[list], place.key] } });
+    try {
+      await walkTo(bot, place.x, place.z, "a new place");
+    } catch (error) {
+      if (error instanceof Alarmed) throw error;
+      note("missed");
+      continue;
+    }
+    note("reached");
+    const ids = (name) => variants(bot.registry.blocksByName, name).map((n) => bot.registry.blocksByName[n].id);
+    const seen = WORTH_TELLING.filter((name) => bot.findBlocks({ matching: ids(name), maxDistance: PLACE, count: 1 }).length);
+    return `Explored a new place at ${Math.round(place.x)} ${Math.round(place.z)} (${known.reached.length + 1} so far). I see: ${seen.join(", ") || "nothing special"}.`;
+  }
+  throw new Error("The places around are out of reach (water, cliffs): I will try others next time.");
 }
 
 export function legTowards(from, to) {

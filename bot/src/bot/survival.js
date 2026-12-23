@@ -430,7 +430,11 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
 
 // Digging with a time limit: if the server cancels the dig (block out of reach, changed meanwhile)
 // mineflayer can wait for ever. The limit is the block's own dig time plus a margin.
+// The tool is taken here, not before walking: on the way the hand may have changed (dirt to fill a gap).
+// And feet on the ground first: digging in mid-air takes five times longer.
 export async function digBlock(bot, block) {
+  if (toolKind(block)) await equipFor(bot, block);
+  for (let i = 0; i < 20 && bot.entity?.onGround === false && !bot.entity.isInWater; i++) await sleep(50);
   const dig = bot.dig(block);
   dig.catch(() => {});
   let timer;

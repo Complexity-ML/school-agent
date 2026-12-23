@@ -121,7 +121,11 @@ function connect() {
     release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, report: (text) => hub.reflex(text) }));
     hub.attach(agent, executors, {
       ping: () => serverReady(bot),
-      state: () => ({ ...botState(bot), home: { ...homeState(homes.get()), ...countDecor(homes.get(), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name) } }),
+      state: () => ({
+        ...botState(bot),
+        explored: homes.get()?.explored?.reached.length ?? 0,
+        home: { ...homeState(homes.get()), ...countDecor(homes.get(), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name) },
+      }),
     });
     const health = startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
     release.push(health.stop);

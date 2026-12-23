@@ -62,10 +62,12 @@ export function homeState(home) {
   return { width: built?.width ?? 0, depth: built?.depth ?? 0, height: built?.height ?? 0 };
 }
 
-// True for a block of the house itself (foundation, walls, roof): the pathfinder must never
-// dig one, so the only way in is the door.
+// True for a block of the house itself (foundation, walls, roof) or of the ground around it: the
+// pathfinder must never dig one, so the only way in is the door, with no pit in front of it.
+const YARD = 2;
 export function inHomeShell(home, p) {
   if (!home) return false;
   const { origin, width, depth, height } = home;
-  return p.x >= origin.x && p.x < origin.x + width && p.z >= origin.z && p.z < origin.z + depth && p.y >= origin.y - 1 && p.y <= origin.y + height;
+  const within = (margin) => p.x >= origin.x - margin && p.x < origin.x + width + margin && p.z >= origin.z - margin && p.z < origin.z + depth + margin;
+  return (within(0) && p.y >= origin.y - 1 && p.y <= origin.y + height) || (within(YARD) && p.y < origin.y && p.y >= origin.y - YARD);
 }

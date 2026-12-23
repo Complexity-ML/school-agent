@@ -8,7 +8,7 @@ import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
-import { seek } from "./seek.js";
+import { explore, seek } from "./seek.js";
 import {
   canLeanOn,
   collectDrops,
@@ -84,6 +84,7 @@ export const TOOL_DEFINITIONS = [
     { plan: { type: "string", description: "The plan, in the text layer format." } },
     ["plan"],
   ),
+  fn("explore", "Walk to a place the bot has not been to yet, the nearest to its base first, and say what is there."),
   fn("say", "Say something in the chat.", { message: { type: "string" } }, ["message"]),
 ];
 
@@ -444,8 +445,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const { built } = saved ?? {};
       if (built && (target.width > built.width || target.depth > built.depth || target.height > built.height)) {
         // A house with open walls protects nobody: they come down only once the bot carries what it takes.
-        if (short() > 0 && bot.game?.gameMode !== "creative")
-          return `House ${size}: waiting for ${material}, ${short()} more before I open the walls of my ${built.width}x${built.depth} house.`;
+        if (short() > 0 && bot.game?.gameMode !== "creative") {
+          const waiting = `House ${size}: waiting for ${material}, ${short()} more before I open the walls of my ${built.width}x${built.depth} house.`;
+          // Fetches it itself, a load per call: the plan's own stock of wood is too small for this.
+          return `${waiting} ${await gather({ block: log ?? (material === STRONG ? "stone" : material), count: 8 })}`;
+        }
         home.set({ ...home.get(), built: null, size: target });
       }
       const { placed, total, skipped, missing, stopped, done, reason } = await buildAt(origin, blocks, {
@@ -518,6 +522,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return `House reinforced: ${blocks.length - left} of ${blocks.length} blocks are stone.`;
     },
 
+    explore() {
+      return explore(bot, home, shouldStop);
+    },
+
     say({ message }) {
       bot.chat(chatLine(message));
       return "Said it.";
@@ -526,7 +534,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
   const { dig_block: gather, build_home: build } = tools;
   // Out of breath: up to the air before anything else, or every action would stop at once.
-  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter"]) {
+  for (const name of ["go_to", "come_to_player", "dig_block", "craft_item", "build_home", "build_plan", "decorate_home", "take_shelter", "explore"]) {
     const work = tools[name];
     tools[name] = async (args) => {
       await surface(bot);
@@ -534,16 +542,12 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     };
   }
 
-  // The house is full: it grows until `count` of the item fit. Fetches the wood (or stone) it takes,
-  // a load per call, and builds once it has enough.
+  // The house is full: it grows until `count` of the item fit.
   async function makeRoom(built, furniture, item, count) {
     const total = Object.values({ ...furniture, [item]: count }).reduce((a, b) => a + b, 0);
     const size = sizeFor(built, total);
     if (!size || size.width === built.width) throw new Error(`There is no room left for ${count} ${item} in my ${built.width}x${built.depth} house.`);
-    const material = built.material ?? "planks";
-    const waiting = await build({ ...size, material });
-    if (!home.get().built || !waiting.includes("waiting for")) return waiting;
-    return `${waiting} ${await gather({ block: logOf(material) ?? (material === STRONG ? "stone" : material), count: 8 })}`;
+    return build({ ...size, material: built.material });
   }
 
   return tools;

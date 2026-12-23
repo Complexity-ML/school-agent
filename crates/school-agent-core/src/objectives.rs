@@ -40,6 +40,7 @@ const WOOD: &str = "Bois";
 const TOOLS: &str = "Outils";
 const HOME: &str = "Maison";
 const DECOR: &str = "Décoration";
+const EXPLORE: &str = "Exploration";
 
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
@@ -73,6 +74,8 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))]),
         objective(DECOR, "home_torches", "Torches : 2", "Le bot cherche du charbon, fabrique des torches et éclaire sa maison finie.", "input.home.torch < 2",
             vec![("mc_dig_block", json!({ "block": "coal_ore", "count": 1 })), ("mc_decorate_home", json!({ "item": "torch", "count": 2 }))]),
+        objective(EXPLORE, "explore", "Explorer : 4 lieux", "Le bot part découvrir un nouvel endroit tant qu'il en connaît moins de 4, de jour comme de nuit, puis revient à ses autres objectifs.", "input.explored < 4",
+            vec![("mc_explore", json!({}))]),
     ]
 }
 

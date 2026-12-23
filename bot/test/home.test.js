@@ -145,3 +145,11 @@ test("the house grows with its furniture, just enough, up to the biggest size", 
   assert.equal(sizeFor(built, 13).width, 9);
   assert.equal(sizeFor(built, 500), null);
 });
+
+test("the ground around the house is not dug, beyond it and trees above it are", () => {
+  const home = { origin: { x: 0, y: 64, z: 0 }, width: 5, depth: 5, height: 2 };
+  assert.ok(inHomeShell(home, { x: 2, y: 63, z: -1 }), "the doorstep");
+  assert.ok(inHomeShell(home, { x: 6, y: 62, z: 6 }));
+  assert.ok(!inHomeShell(home, { x: 2, y: 63, z: -3 }));
+  assert.ok(!inHomeShell(home, { x: 6, y: 65, z: 2 }), "a tree next to it");
+});

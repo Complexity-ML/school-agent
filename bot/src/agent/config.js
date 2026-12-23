@@ -39,6 +39,7 @@ export const DEFAULT_CONFIG = {
     "build_home",
     "take_shelter",
     "decorate_home",
+    "explore",
   ],
   // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
   approval: [],
@@ -90,7 +91,7 @@ export class ConfigStore {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8"));
       // A tool added since this file was written is new to the student, not refused by them: give it.
-      const known = saved.knownTools ?? ALL_TOOLS.filter((t) => t !== "decorate_home");
+      const known = saved.knownTools ?? ALL_TOOLS.filter((t) => !["decorate_home", "explore"].includes(t));
       return saved.tools ? { ...saved, tools: [...saved.tools, ...DEFAULT_CONFIG.tools.filter((t) => !known.includes(t))] } : saved;
     } catch {
       return {};

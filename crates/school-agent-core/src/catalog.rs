@@ -253,6 +253,8 @@ pub fn catalog() -> Vec<CardKind> {
                  ]), json!("torch")),
                  field("count", "Nombre dans la maison", ConfigFieldKind::Number, json!(1)),
              ], free, false),
+        card("mc_explore", Minecraft, "Explorer", "Le bot marche jusqu'à un endroit qu'il ne connaît pas encore, du plus proche au plus loin de sa base, et dit ce qu'il y voit.", "search",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
         card("mc_say", Minecraft, "Parler", "Le bot écrit un message dans le chat du jeu.", "out",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![field("message", "Message", ConfigFieldKind::Text, json!("Bonjour !"))], free, false),

@@ -306,3 +306,24 @@ test("a trip that no longer moves is given up in seconds, unless the bot is digg
   const took = Date.now() - started;
   assert.ok(took > 7000 && took < 10000, `${took} ms`);
 });
+
+test("digs with the right tool in hand, feet on the ground, whatever the walk left in the hand", async () => {
+  const events = [];
+  const bot = {
+    game: { gameMode: "survival" },
+    entity: { position: new Vec3(0, 64, 0), onGround: false },
+    heldItem: "dirt",
+    inventory: {
+      items: () => [
+        { name: "dirt", type: 1 },
+        { name: "stone_pickaxe", type: 2 },
+      ],
+    },
+    equip: async (item) => void (bot.heldItem = item.name),
+    digTime: () => 100,
+    dig: async () => void events.push(`${bot.heldItem}, on the ground: ${bot.entity.onGround}`),
+  };
+  setTimeout(() => (bot.entity.onGround = true), 200);
+  await digBlock(bot, { name: "coal_ore", material: "mineable/pickaxe", canHarvest: (type) => type === 2 });
+  assert.deepEqual(events, ["stone_pickaxe, on the ground: true"]);
+});
