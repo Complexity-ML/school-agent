@@ -87,6 +87,12 @@ export const TOOL_DEFINITIONS = [
       depth: { type: "integer", minimum: HOME_LIMITS.depth[0], maximum: HOME_LIMITS.depth[1] },
       height: { type: "integer", minimum: HOME_LIMITS.height[0], maximum: HOME_LIMITS.height[1], description: "Wall height." },
       material: { type: "string", description: "Block, e.g. planks (any wood), oak_planks or cobblestone." },
+      fetch: {
+        type: "integer",
+        minimum: 0,
+        maximum: 16,
+        description: "Logs or stones to go and get when some are missing (16). 0: build with what it carries.",
+      },
     },
     ["width", "depth"],
   ),
@@ -453,7 +459,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     // The bot's own house, always at the same place: each call places what the materials allow
     // and the next call carries on, so the house grows as the bot gathers.
-    async build_home({ width = 5, depth = 5, height = 3, material = "planks" }) {
+    async build_home({ width = 5, depth = 5, height = 3, material = "planks", fetch = 16 }) {
       material = String(material)
         .toLowerCase()
         .replace(/^minecraft:/, "");
@@ -482,7 +488,12 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const short = () => blocks.filter((b) => !stands(origin.offset(b.x, b.y, b.z), b.block)).length - countItem(material);
       // The logs it carries become the planks it lacks.
       const log = logOf(material);
-      if (log && countItem(log) && short() > 0) await craft(bot, material, Math.min(short(), countItem(log) * 4)).catch(() => {});
+      const sawLogs = async () => {
+        if (log && countItem(log) && short() > 0) await craft(bot, material, Math.min(short(), countItem(log) * 4)).catch(() => {});
+      };
+      await sawLogs();
+      const load = Number(fetch);
+      const source = log ?? (material === STRONG ? "stone" : material);
       const target = { width: plan.size.x, depth: plan.size.z, height: plan.size.y - 1, material };
       const { built } = saved ?? {};
       if (built && (target.width > built.width || target.depth > built.depth || target.height > built.height)) {
@@ -490,9 +501,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         if (short() > 0 && bot.game?.gameMode !== "creative") {
           const waiting = `House ${size}: waiting for ${material}, ${short()} more before I open the walls of my ${built.width}x${built.depth} house.`;
           // Fetches it itself, a load per call: the plan's own stock of wood is too small for this.
-          return `${waiting} ${await gather({ block: log ?? (material === STRONG ? "stone" : material), count: 8 })}`;
+          return load ? `${waiting} ${await gather({ block: source, count: load })}` : waiting;
         }
         home.set({ ...home.get(), built: null, size: target });
+      }
+      // What the house lacks decides how much it brings back: one good load, not four logs per lap of the plan.
+      if (load && short() > 0 && bot.game?.gameMode !== "creative") {
+        const wanted = log ? Math.ceil(short() / 4) + 2 : short(); // 2 more logs for the door
+        const news = await gather({ block: source, count: Math.min(load, wanted) }).catch((error) => error.message);
+        if (alarm(bot) || shouldStop()) return `House ${size}: ${news}`;
+        await sawLogs();
+        await goHome(origin);
       }
       const { placed, total, skipped, missing, stopped, done, reason } = await buildAt(origin, blocks, {
         clear: plan.clear,

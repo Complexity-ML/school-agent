@@ -130,6 +130,14 @@ impl Activities {
         } else {
             "ok"
         };
+        // Objectif atteint : son quota monte sur le canevas, pour le prochain cycle.
+        if card.kind == "condition" && outcome.outputs.contains_key("no") {
+            let raised = self.rooms.get(call.project).await?.with_doc(|d| super::growth::raise(&crate::snapshot::canvas(d), &card.id));
+            let entries = raised.into_iter().map(|c| Ok(("cards", c.id.clone(), serde_json::to_value(c)?))).collect::<anyhow::Result<Vec<_>>>()?;
+            if !entries.is_empty() {
+                live::write(&self.rooms, call.project, entries).await?;
+            }
+        }
         self.report_inner(&ReportCall {
             project: call.project,
             run_id: call.run_id,

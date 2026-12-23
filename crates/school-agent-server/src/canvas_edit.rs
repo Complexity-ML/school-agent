@@ -594,7 +594,7 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str, pl
     let mut places = at.into_iter();
     if asks {
         let cond = new_id("c");
-        add(Collection::Cards, &cond, card("condition", o.label, places.next().ok_or("Place absente")?, &zone, json!({ "rule": o.rule })));
+        add(Collection::Cards, &cond, card("condition", o.label, places.next().ok_or("Place absente")?, &zone, if o.grow.1 > 0 { json!({ "rule": o.rule, "grow": o.grow.0, "max": o.grow.1 }) } else { json!({ "rule": o.rule }) }));
         for from in &last {
             add(Collection::Wires, &new_id("w"), wire(from, &cond, "in"));
         }

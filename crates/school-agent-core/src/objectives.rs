@@ -26,10 +26,19 @@ pub struct Objective {
     pub tools: Vec<(&'static str, Value)>,
     /// Passe avant les autres objectifs, juste après l'observation du cycle et les stratégies déjà posées.
     pub first: bool,
+    /// Quota atteint : de combien il monte, et jusqu'où. (0, 0) : il reste le même.
+    pub grow: (u32, u32),
+}
+
+impl Objective {
+    fn growing(mut self, by: u32, max: u32) -> Self {
+        self.grow = (by, max);
+        self
+    }
 }
 
 fn objective(theme: &'static str, id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
-    Objective { id, label, theme, description, rule, steps, tools: vec![], first: false }
+    Objective { id, label, theme, description, rule, steps, tools: vec![], first: false, grow: (0, 0) }
 }
 
 /// Tactiques de défense éprouvées par les joueurs (guide de combat du wiki Minecraft), dans l'ordre
@@ -127,12 +136,12 @@ pub fn objectives() -> Vec<Objective> {
     all.extend(combos().iter().filter(|c| !c.pack && c.zone.is_none()).map(|c| combo(WIKI, c).first()));
     all.extend(vec![
         objective(SAFETY, "food", "Nourriture : 4 viandes", "Le bot chasse tant qu'il porte moins de 4 viandes, crues ou cuites ; il les mange tout seul quand il a faim.", "input.inventory.meat < 4",
-            vec![("mc_hunt", json!({ "count": 2 }))]),
+            vec![("mc_hunt", json!({ "count": 2 }))]).growing(2, 8),
         objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
         objective(SAFETY, "cooked_meat", "Viande cuite : dès que j'en ai de la crue", "Le bot cuit sa viande crue au four : cuite, elle nourrit environ trois fois plus et la vie remonte plus vite.", "input.inventory.raw_meat >= 1",
             vec![("mc_smelt_item", json!({ "item": "cooked_meat", "count": 4 }))]),
         objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
-            vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]),
+            vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]).growing(4, 16),
         objective(WOOD, "planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.planks < 8",
             vec![("mc_craft_item", json!({ "item": "planks", "count": 8 }))]),
         objective(WOOD, "sticks", "Bâtons : 4", "Le bot fabrique des bâtons tant qu'il en a moins de 4.", "input.inventory.stick < 4",
@@ -140,7 +149,7 @@ pub fn objectives() -> Vec<Objective> {
         objective(TOOLS, "wooden_pickaxe", "Outil : pioche en bois", "Le bot fabrique une pioche en bois s'il n'en a pas.", "input.inventory.wooden_pickaxe < 1",
             vec![("mc_craft_item", json!({ "item": "wooden_pickaxe" }))]),
         objective(TOOLS, "stone", "Pierre : 8", "Le bot mine de la pierre tant qu'il a moins de 8 pierres taillées.", "input.inventory.cobblestone < 8",
-            vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]),
+            vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]).growing(8, 32),
         objective(TOOLS, "stone_sword", "Arme : épée en pierre", "Le bot fabrique une épée en pierre s'il n'en a pas.", "input.inventory.stone_sword < 1",
             vec![("mc_craft_item", json!({ "item": "stone_sword" }))]),
         objective(TOOLS, "stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas.", "input.inventory.stone_pickaxe < 1",

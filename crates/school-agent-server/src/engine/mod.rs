@@ -3,6 +3,7 @@
 
 pub mod bot;
 mod dynamic;
+mod growth;
 pub mod activities;
 pub mod cards;
 pub mod live;
