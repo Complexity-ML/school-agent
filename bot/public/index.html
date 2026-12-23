@@ -28,9 +28,6 @@
   #progress div { height: 100%; background: #2fbf71; width: 0; transition: width .3s; }
   @keyframes pulse { to { opacity: .3; } }
 
-  #approval { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); padding: 14px 16px; display: none; border-color: #f2c14e; }
-  #approval p { margin: 0 0 10px; }
-  #approval button { margin-right: 8px; }
 
   #feed { position: fixed; left: 20px; bottom: 92px; width: min(540px, calc(100% - 40px)); max-height: calc(100% - 170px); display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; overflow: hidden; pointer-events: none; }
   .msg { padding: 8px 12px; max-width: 100%; white-space: pre-wrap; word-break: break-word; animation: in .2s ease-out; }
@@ -68,7 +65,6 @@
   <div id="views" class="glass"><button data-view="third">Behind the bot</button><button data-view="first">First person</button></div>
 </div>
 
-<div id="approval" class="glass"><p id="approval-text"></p><button id="yes">Approve</button><button id="no" class="no">Refuse</button></div>
 <div id="feed"></div>
 <form id="bar" class="glass">
   <img src="logo.svg" alt=""><b>School Agent</b>
@@ -152,8 +148,6 @@
       lastPing = Date.now();
       const ev = JSON.parse(e.data);
       if (ev.type === "ping") { if (!linkOk) { linkOk = true; drawHealth(); } return; }
-      if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
-      if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
       if (ev.type === "order-done") { const t = ticks.get(ev.id); if (t) t.textContent = ev.ok ? "✓" : "✗"; return; }
       if (ev.type === "config") return;
       if (ev.type === "status") return showStatus(ev.status);
@@ -179,8 +173,6 @@
   }
 
   // ---- actions
-  $("yes").onclick = () => post("/api/approve", { ok: true });
-  $("no").onclick = () => post("/api/approve", { ok: false });
   $("stop").onclick = () => post("/api/stop");
   $("bar").onsubmit = (e) => {
     e.preventDefault();

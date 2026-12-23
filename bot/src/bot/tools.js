@@ -7,11 +7,12 @@ import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
 import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
-import { DECOR, countDecor, decorSpots, inHomeShell, sizeFor } from "./home.js";
+import { DECOR, countDecor, decorSpots, inHomeShell, onSite, sizeFor } from "./home.js";
 import { climbs, reaches, tacticFor, towerHeight } from "./fight.js";
 import { hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
 import { center, digDown, soundBelow } from "./shaft.js";
+import { findKnown, isOre } from "./sight.js";
 import { SMELTED, smelt } from "./smelt.js";
 import {
   canGoOut,
@@ -317,6 +318,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
   // False when the ground is too hard or hollow: walls then.
   async function digIn(placed) {
     const top = bot.entity.position.floored();
+    if (onSite(bot.site?.(), top)) return false; // never through its own floor
     const below = [1, 2, 3].map((d) => bot.blockAt(top.offset(0, -d, 0)));
     if (below.some((b) => b?.boundingBox !== "block" || !b.diggable) || !soundBelow((p) => bot.blockAt(p), top)) return false;
     await equipFor(bot, below[0]);
@@ -379,6 +381,10 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     }
   }
 
+  // The floor cells still to lay. Not under furniture: a torch would fall.
+  const floorToLay = (origin, floor) =>
+    floor.filter(({ x, y, z, block }) => !stands(origin.offset(x, y, z), block) && !DECOR.includes(bot.blockAt(origin.offset(x, y + 1, z))?.name));
+
   // A wooden door in the doorway: crafted if needed, placed from outside so that it opens inwards.
   // Returns nothing when the door is there.
   async function placeDoor(at) {
@@ -403,6 +409,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const counts = {};
       for (const pos of bot.findBlocks({ matching: (b) => b.name !== "air", maxDistance: 8, count: 400 })) {
         const name = bot.blockAt(pos)?.name;
+        if (isOre(name) && !bot.seenOres?.has(pos.toString())) continue; // buried: it cannot know
         if (name) counts[name] = (counts[name] ?? 0) + 1;
       }
       const blocks = Object.entries(counts)
@@ -456,8 +463,8 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       let alarmed = null;
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
-        const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 256 })).find(
-          (p) => !skipped.has(p.toString()) && fromTheGround(bot, p) && !inHomeShell(bot.home?.(), p),
+        const spot = reachableFirst(bot, findKnown(bot, { matching: ids, maxDistance: RADIUS })).find(
+          (p) => !skipped.has(p.toString()) && fromTheGround(bot, p) && !inHomeShell(bot.site?.(), p),
         );
         if (!spot) {
           // None left around: go and look further, unless some are there but out of reach.
@@ -616,7 +623,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         home?.set({ origin: { x: origin.x, y: origin.y, z: origin.z }, grounded: true, built: saved?.built ?? null });
       }
       const spots = decorSpots({ origin, built: { width: plan.size.x, depth: plan.size.z } });
-      const blocks = [...foundation(bot, origin, plan.size, material), ...plan.blocks];
+      const blocks = [...foundation(bot, origin, plan.size, material), ...floorToLay(origin, plan.floor), ...plan.blocks];
       const short = () => blocks.filter((b) => !stands(origin.offset(b.x, b.y, b.z), b.block)).length - countItem(material);
       // The logs it carries become the planks it lacks.
       const log = logOf(material);
@@ -691,6 +698,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const { origin: o, built } = home?.get() ?? {};
       if (!built) return null;
       const origin = new Vec3(o.x, o.y, o.z);
+      // The floor first: a hole in it is repaired, and an older house gets the one it never had.
+      const floor = () => floorToLay(origin, homePlan({ ...built, material: "planks" }).floor);
+      const toLay = floor().length;
+      if (toLay) {
+        const log = countItem("planks") < toLay && countItem("log");
+        if (log) await craft(bot, "planks", Math.min(toLay, log * 4)).catch(() => {});
+        if (!countItem("planks")) return gather({ block: "log", count: 3 });
+        await buildAt(origin, floor(), { partial: true });
+        if (floor().length >= toLay) throw new Error("I could not lay the floor of my house this time.");
+        return `Floor of my house: ${toLay - floor().length} planks laid.`;
+      }
       const { blocks } = homePlan({ ...built, material: STRONG });
       const weak = () => blocks.filter((b) => bot.blockAt(origin.offset(b.x, b.y, b.z))?.name !== STRONG).length;
       const before = weak();

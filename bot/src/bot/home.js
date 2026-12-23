@@ -62,6 +62,15 @@ export function homeState(home) {
   return { width: built?.width ?? 0, depth: built?.depth ?? 0, height: built?.height ?? 0 };
 }
 
+// Where the house stands, finished or not: a house being built or enlarged is protected as well.
+export function siteOf(saved) {
+  const size = saved?.built ?? saved?.size;
+  return saved?.origin && size ? { origin: saved.origin, width: size.width, depth: size.depth, height: size.height } : null;
+}
+
+// No hole is ever started in the house, around it or right under it.
+export const onSite = (site, p) => Boolean(site) && inHomeShell({ ...site, height: site.height + 1 }, { ...p, y: site.origin.y - 1 });
+
 // True for a block of the house itself (foundation, walls, roof) or of the ground around it: the
 // pathfinder must never dig one, so the only way in is the door, with no pit in front of it.
 const YARD = 2;

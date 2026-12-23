@@ -9,8 +9,7 @@ autonomous mode and it chains the steps on its own: look, act, check, until it i
 
 Students learn how an AI agent works by programming one: they choose its model, write
 its instructions, give it tool cards (it can only do what its tools allow) and rule
-cards (forbidden blocks, step limit, and optionally tools that wait for the teacher's
-approval), then watch it think and act.
+cards (forbidden blocks, step limit, token budget), then watch it think and act.
 
 Built for the [Nebius AI Builder Hackathon](https://nebiusaibuilderhackathon.devpost.com/).
 
@@ -21,17 +20,14 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
                      │                       │
                      │  <── tool calls ──────┘
                      ▼
-              approval gate ── risky? ──> teacher says yes / no
-                     │
-                     ▼
               Mineflayer bot acts in the world, result goes back to the model
 ```
 
 - `src/agent/agent.js`: the loop. It sends the request and the tool list to Token Factory,
-  runs the tool calls the model returns, and feeds the results back, for at most 6 steps.
-- `src/bot/tools.js`: the 9 tools (look around, inventory, come to a player, follow, go to,
-  stop, dig, place, say) as JSON schemas, and their Mineflayer implementations.
-- `src/classroom/approval.js`: the optional teacher approval rule.
+  runs the tool calls the model returns, and feeds the results back, within a step limit and a token budget.
+- `src/bot/tools.js`: the tools (look around, mine, craft, smelt, build, hunt, explore, take shelter...) as JSON
+  schemas, and their Mineflayer implementations.
+- `src/bot/fight.js`, `breath.js`, `survival.js`: the reflexes. `sight.js`, `gallery.js`: fair-play mining.
 - `src/agent/config.js`: the agent's cards (name, provider, model, instructions, tools, rules).
 - `src/agent/providers.js`: Nebius Token Factory by default; any OpenAI-compatible API or a
   local Ollama also work. Keys stay in the server's environment.
@@ -39,10 +35,9 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
   status of the run and of each card, and one event stream.
 - `src/classroom/mcp.js`: a closed MCP server at `/mcp`. An MCP client (Claude, for example) can
   read and program this agent, look at its world, give it orders or goals, stop it and
-  read its status and activity. It acts with a student's rights: it can never approve
-  an action, read a key, or reach anything outside the game.
+  read its status and activity. It can never read a key, or reach anything outside the game.
 - `src/classroom/panel.js` and `public/`: the teacher panel, a web page with the bot's camera in
-  full screen, a command bar, the agent's last steps and the approval prompt.
+  full screen, a command bar and the agent's last steps.
 
 Token Factory is called directly through its OpenAI-compatible API
 (`https://api.tokenfactory.nebius.com/v1/`), with no third-party router.
@@ -55,7 +50,7 @@ server (a local one is provided) and Minecraft Java Edition to join it.
 ```bash
 npm install
 cp .env.example .env        # then put your key in NEBIUS_API_KEY and your name in TEACHER
-docker compose up -d        # local Paper 1.21.4 server, offline mode, peaceful
+docker compose up -d        # local Paper 1.21.4 server, offline mode, anti-xray on
 npm start
 ```
 
@@ -71,8 +66,7 @@ agent goal: build a small shelter    <- autonomous mode
 ```
 
 In the panel, choose **Autonomous** to give a goal, type a message while it works to
-steer it, and press **Stop** at any time. If an approval rule is set, the request shows
-at the top of the panel: click Approve or type `yes`.
+steer it, and press **Stop** at any time.
 
 ## Configuration
 
@@ -81,7 +75,7 @@ at the top of the panel: click Approve or type `yes`.
 | `NEBIUS_API_KEY` | (required) | Token Factory API key |
 | `MC_HOST`, `MC_PORT` | `localhost`, `25565` | Minecraft server |
 | `MC_USERNAME`, `MC_AUTH` | `SchoolAgent`, `offline` | Bot account (`microsoft` for online servers) |
-| `TEACHER` | `Teacher` | Name of the teacher (panel, and player who may approve in the game chat) |
+| `TEACHER` | `Teacher` | Name shown in the panel |
 | `LLM_BASE_URL`, `LLM_API_KEY` | empty | Optional other OpenAI-compatible provider |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1/` | Optional local Ollama |
 | `CALL_PREFIX` | `agent` | Word that starts a request |

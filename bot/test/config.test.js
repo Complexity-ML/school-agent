@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Agent } from "../src/agent/agent.js";
-import { ApprovalGate } from "../src/classroom/approval.js";
 import { normalize } from "../src/agent/config.js";
 
 const toolCall = (name, args) => ({
@@ -50,20 +49,14 @@ test("the model only gets the tool cards, the instructions and the chosen model"
 });
 
 test("a tool without a card and a forbidden block are refused", async () => {
-  const config = normalize({ tools: ["dig_block"], approval: [], forbiddenBlocks: ["chest"] });
+  const config = normalize({ tools: ["dig_block"], forbiddenBlocks: ["chest"] });
   let ran = 0;
   const agent = new Agent({ getConfig: () => config, getClient: () => null, executors: { dig_block: () => (ran++, "ok"), say: () => (ran++, "ok") } });
   const call = (name, args) => ({ function: { name, arguments: JSON.stringify(args) } });
-  assert.match(await agent.run(call("say", { message: "hi" }), "Alice"), /not one of my cards/);
-  assert.match(await agent.run(call("dig_block", { block: "Chest" }), "Alice"), /forbid/);
-  assert.equal(await agent.run(call("dig_block", { block: "dirt" }), "Alice"), "ok");
+  assert.match(await agent.run(call("say", { message: "hi" })), /not one of my cards/);
+  assert.match(await agent.run(call("dig_block", { block: "Chest" })), /forbid/);
+  assert.equal(await agent.run(call("dig_block", { block: "dirt" })), "ok");
   assert.equal(ran, 1);
-});
-
-test("the approval card decides which tools wait for the teacher", () => {
-  const gate = new ApprovalGate({ teacher: "Teacher" });
-  assert.equal(gate.needsApproval("go_to", "Alice", ["go_to"]), true);
-  assert.equal(gate.needsApproval("dig_block", "Alice", []), false);
 });
 
 test("a missing provider key is a clear error", async () => {

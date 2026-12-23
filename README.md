@@ -1,61 +1,129 @@
 # School Agent
 
-**Teach how AI agents work, inside Minecraft.** Students program a Minecraft bot by wiring cards on a
-canvas, then hand some of those cards to an AI agent as tools and watch what it decides to do.
+**Learn how AI agents work by building one, inside Minecraft.** Students wire cards on a canvas to program a
+Minecraft bot, then hand some of those cards to an AI agent as tools and watch, live, what it decides to do.
 
-- **Cards**: look around, mine, craft, build a house, take shelter, conditions, schedules. No model, fully predictable.
-- **Agent card**: a goal in plain language. An open model on [Nebius Token Factory](https://tokenfactory.nebius.com),
-  by default NVIDIA Nemotron 3.5 Super VL (`nvidia/Nemotron-3.5-Super-VL`), chooses, step by step, among the cards wired to its *Tools* port, and nothing else.
-- **Sensors**: every card sees the bot's health, hunger, night and nearby monsters. The bot works day and night and fights back; monsters stronger than it interrupt the current action and send it to shelter.
-- **Live camera**: the bot is visible in the browser, with its path, its target and nearby enemies.
+Built for the [Nebius AI Builder Hackathon](https://nebiusaibuilderhackathon.devpost.com/). The agent runs on
+**Nebius Token Factory** with **NVIDIA Nemotron**.
 
-The interface is in English (US) and French: account menu → Language.
+## What it does
 
-## Run it
+A plan has three levels, and students see where each one belongs:
 
-You need Docker, Node.js 22 or later, and a Nebius Token Factory API key for the Agent card.
+| Level | Who decides | Example |
+| --- | --- | --- |
+| **Cards** | The student. No model, no tokens, fully predictable | Cut 8 logs, craft a pickaxe, build a house |
+| **Agent card** | The model, using only the cards wired to it | "Get ready for the night": it checks the bag, then chooses |
+| **Reflexes** | The bot, in a fraction of a second | Fight back, eat, come up for air, take shelter |
+
+- **Ready-made goals**: wood, stone, house, food, iron, gold, diamonds. Drop one on the canvas and it arrives wired, in its own zone.
+- **Sensors in every card**: health, hunger, night, nearby monsters. Any condition can read them.
+- **Live cameras**: first person and behind the bot, in the browser, with its health, hunger and bag.
+- **Shared canvas**: several people can edit the same plan at once.
+- **MCP server**: an assistant such as Claude can read a plan and edit it, within the rights you grant.
+- English (US) and French interface: account menu → Language.
+
+## How it uses Nebius Token Factory and NVIDIA Nemotron
+
+The Agent card is a tool-calling loop on Token Factory's OpenAI-compatible API, called directly at
+`https://api.tokenfactory.nebius.com/v1/`. The default model is NVIDIA Nemotron 3.5 Super VL
+(`nvidia/Nemotron-3.5-Super-VL`).
+
+1. The student writes a goal and wires Minecraft cards to the agent's **Tools** port.
+2. The bot sends Nemotron the goal and the JSON schemas of those cards, and of nothing else.
+3. Nemotron picks a tool and its arguments. The bot runs it in the game and sends back what really happened, failures included.
+4. This repeats until the goal is reached or a limit stops it.
+
+The limits are enforced in code, not only in the prompt: tools that are not wired are refused, and each goal has a
+maximum number of actions and a token budget. The loop is in [`bot/src/agent/agent.js`](bot/src/agent/agent.js) and
+the provider settings in [`bot/src/agent/providers.js`](bot/src/agent/providers.js).
+
+Token Factory lets a class use a large open model with one API key and no GPU to manage, and switching models is a
+setting on the card.
+
+## Setup
+
+You need [Docker](https://docs.docker.com/get-docker/), Node.js 22 or later, and a
+[Nebius Token Factory](https://tokenfactory.nebius.com) API key for the Agent card. Everything else works without a key.
+You do not need to own Minecraft: the cameras show the game in the browser.
 
 ```bash
-# 1. A local Minecraft server (starting it means you accept the Minecraft EULA)
-cd bot && docker compose up -d
+git clone https://github.com/Complexity-ML/school-agent.git
+cd school-agent/bot
+
+# 1. A local Minecraft server. Starting it means you accept the Minecraft EULA.
+docker compose up -d
 
 # 2. The bot. Put your key in .env: NEBIUS_API_KEY=...
 cp .env.example .env
-npm install && npm start
+npm install
+npm start
+```
 
-# 3. The app, in another terminal, from the root of the repository
+In a second terminal, from the root of the repository:
+
+```bash
+# 3. The app. The first build compiles the Rust server and takes several minutes.
 docker compose up --build
 ```
 
-Open http://localhost:8080 and create an account. The key stays in `bot/.env`: the interface can neither read nor change it.
+Open <http://localhost:8080> and create an account. The key stays in `bot/.env`: the interface can neither show nor change it.
 
-## Try the agent
+| Address | What is there |
+| --- | --- |
+| <http://localhost:8080> | School Agent: projects, canvas, runs |
+| <http://localhost:3008> | Camera behind the bot |
+| <http://localhost:3007> | The bot's own view |
+| `localhost:25565` | The Minecraft server (Java Edition 1.21.4), to join the bot in the game |
 
-1. Create a project and add a **Manual start**, an **Agent**, and a few Minecraft cards such as **Look around**, **Mine** and **Take shelter**.
-2. Wire the start to the agent, then the top of each Minecraft card to the agent's **Tools** port.
-3. Write a goal, set the maximum number of actions, and click **Run**.
+## Try it
 
-Without a key, everything but the agent works. For a first automatic flow, pick a ready-made goal in the palette, such as **Wood: 8 logs**.
+**A plan without a model**
 
-## How it works
+1. Create a project and drag the goal **Wood: 8 logs** from the palette onto the canvas.
+2. Click **Run** and open the camera behind the bot.
+
+**The agent**
+
+1. Add a **Manual start**, an **Agent**, and a few Minecraft cards such as **Look around**, **Mine** and **Take shelter**.
+2. Wire the start to the agent, and the top of each Minecraft card to the agent's **Tools** port.
+3. Write a goal, set the maximum number of actions, and click **Run**. Each decision appears in the run as it happens.
+
+## Fair play
+
+The bot plays by a player's rules. The Minecraft server checks its speed, its reach and every block it breaks or places.
+
+- It knows an ore only after seeing it in a straight line from its eyes. For the others it digs down to the right depth and mines a gallery.
+- The server provided here turns on Paper's anti-xray, so buried ores are never sent to the bot in the first place.
+- The bot reports what the server really enforces, under `fairPlay` in its state: survival mode, no operator rights, buried ores hidden.
+
+## How it is built
+
+```
+canvas (React)  ->  server (Rust, Temporal)  --MCP-->  bot (Node.js, Mineflayer)  ->  Minecraft
+                                                         |
+                                                         +-- Agent card  <->  Nemotron on Nebius Token Factory
+```
 
 | Part | Role |
 | --- | --- |
-| `web/` | React canvas, shared live between users (Yjs) |
-| `crates/school-agent-core` | Rust: card catalog, typed wires, execution plan |
-| `crates/school-agent-server` | Rust: API, accounts, flow execution on Temporal, MCP server |
-| `bot/` | Node.js: Mineflayer bot, its tools and sensors, and the agent loop on Nebius Token Factory |
-
-The server runs the cards and calls the bot over MCP. For an Agent card, the bot sends the goal and the wired tools to the
-model, runs the tool it chooses, returns the result, and repeats until the goal is reached or the action or token limit is hit.
+| [`web/`](web) | React canvas, shared live between users with Yjs |
+| [`crates/school-agent-core`](crates/school-agent-core) | Rust: card catalog, typed wires, execution plan |
+| [`crates/school-agent-server`](crates/school-agent-server) | Rust: API, accounts, runs on Temporal, MCP server |
+| [`bot/`](bot) | Node.js: the Minecraft bot, its tools, sensors and reflexes, and the agent loop |
 
 ## Tests
 
 ```bash
-cargo test
-cd bot && npm test
+cargo test --workspace
+(cd bot && npm test)
+(cd web && npm install && npm test)
 ```
+
+GitHub Actions runs them on every push.
 
 ## License
 
 [MIT](LICENSE)
+
+School Agent is not affiliated with Mojang or Microsoft.

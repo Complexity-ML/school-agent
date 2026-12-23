@@ -4,7 +4,6 @@ import { FINISH_TOOL, TOOL_DEFINITIONS } from "../bot/tools.js";
 export const SYSTEM_PROMPT = `You are School Agent, a friendly helper inside a Minecraft world used in a classroom.
 Students give you orders in plain language. Use the tools to act, then answer in one or two short sentences.
 Always look around before acting if you are unsure where things are.
-Some tools may need the teacher's approval: the system handles that, just call the tool.
 Never pretend you did something a tool did not confirm. Answer in the student's language.`;
 
 export const AUTONOMOUS_PROMPT = `You are now in autonomous mode: you are given a goal, not a single order.
@@ -27,30 +26,25 @@ const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop"]);
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
   // agent the student built with cards (tools, instructions, rules, model).
-  constructor({ client, model, getConfig, getClient, executors, gate, maxSteps = 6, log = () => {} }) {
+  constructor({ client, model, getConfig, getClient, executors, maxSteps = 6, log = () => {} }) {
     this.client = client;
     this.model = model;
     this.getConfig = getConfig ?? (() => null);
     this.getClient = getClient;
     this.executors = executors;
-    this.gate = gate;
     this.maxSteps = maxSteps;
     this.log = log;
     this.body = Promise.resolve();
     this.waiting = 0;
   }
 
-  // options: ask(question) for approvals, onStep(event) to show progress,
+  // options: onStep(event) to show progress,
   // autonomous (goal mode), maxSteps, signal (AbortSignal to stop),
   // inbox() returning messages sent while the agent works ([{ from, text }]),
   // plan: choose the tools without running them (the student runs the cards later),
   // tools: the cards wired to an Agent card ([{ name, args }]). The agent can use these only;
   // args are the card's settings, used for whatever the model leaves out. model: overrides the bot's.
-  async handle(
-    requester,
-    text,
-    { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [], plan = false, tools: wired, model: chosen } = {},
-  ) {
+  async handle(requester, text, { onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [], plan = false, tools: wired, model: chosen } = {}) {
     const config = this.getConfig();
     const client = this.getClient ? this.getClient(config?.provider) : this.client;
     if (!client) throw new Error(`The model provider "${config?.provider}" is not configured on the server.`);
@@ -107,7 +101,7 @@ export class Agent {
         }
         if (step > limit) break; // several calls in one answer: the limit still holds
         onStep({ kind: "start", step, name: call.function.name, args: call.function.arguments });
-        const result = await this.run(call, requester, ask, { plan, defaults });
+        const result = await this.run(call, { plan, defaults });
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
         onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
@@ -116,7 +110,7 @@ export class Agent {
     return autonomous ? `I stopped after ${limit} steps without finishing the goal.` : "I stopped after too many steps. Can you split the request?";
   }
 
-  async run(call, requester, ask, { plan = false, defaults } = {}) {
+  async run(call, { plan = false, defaults } = {}) {
     const name = call.function.name;
     const execute = this.executors[name];
     if (!execute) return `Unknown tool ${name}.`;
@@ -130,11 +124,6 @@ export class Agent {
       return `My rules forbid touching ${args.block}.`;
     }
     if (plan) return PLANNED;
-    if (this.gate?.needsApproval(name, requester, config?.approval)) {
-      const what = `${requester} wants me to ${name.replace("_", " ")} ${JSON.stringify(args)}`;
-      ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`, name);
-      if (!(await this.gate.request(what))) return "The teacher did not approve this action.";
-    }
     if (FREE_TOOLS.has(name)) return attempt(execute, args);
     return this.takeTurn(() => attempt(execute, args));
   }

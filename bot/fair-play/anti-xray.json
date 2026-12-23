@@ -1,0 +1,7 @@
+{
+  "file": "/data/config/paper-world-defaults.yml",
+  "ops": [
+    { "$set": { "path": "$.anticheat['anti-xray'].enabled", "value": true, "value-type": "bool" } },
+    { "$set": { "path": "$.anticheat['anti-xray']['max-block-height']", "value": 320, "value-type": "int" } }
+  ]
+}

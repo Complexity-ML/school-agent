@@ -5,7 +5,7 @@ import { ALL_TOOLS, MODELS } from "../agent/config.js";
 import { providerInfo } from "../agent/providers.js";
 import { TOOL_DEFINITIONS } from "../bot/tools.js";
 
-const REFUSED = /^(The teacher did not approve|My rules forbid|The tool .* is not one of my cards)/;
+const REFUSED = /^(My rules forbid|The tool .* is not one of my cards)/;
 const FAILED = /^(Failed:|Unknown tool|The arguments were not valid)/;
 const parseJson = (text) => {
   try {
@@ -17,9 +17,8 @@ const parseJson = (text) => {
 const orderOk = (answer) => !/^(Sorry|I'm not connected|I'm already|Stopped|I stopped)/.test(answer);
 
 export class Hub {
-  constructor({ store, gate, env = {}, chat = () => {}, log = () => {} }) {
+  constructor({ store, env = {}, chat = () => {}, log = () => {} }) {
     this.store = store;
-    this.gate = gate;
     this.env = env;
     this.chat = chat;
     this.log = log;
@@ -53,7 +52,7 @@ export class Hub {
   // ---- events
   emit(event) {
     const line = { time: Date.now(), ...event };
-    if (!["status", "config", "approval-done"].includes(event.type)) {
+    if (!["status", "config"].includes(event.type)) {
       this.history.push(line);
       if (this.history.length > 300) this.history.shift();
     }
@@ -85,7 +84,6 @@ export class Hub {
       step: r?.step ?? 0,
       maxSteps: r ? (r.maxSteps ?? (r.mode === "auto" ? this.store.get().maxSteps : 6)) : null,
       startedAt: r ? new Date(r.startedAt).toISOString() : null,
-      pendingApproval: this.gate.pending?.description ?? null,
       cards: this.cards,
       progress: this.progress ?? null,
       health: this.health ?? {},
@@ -135,7 +133,7 @@ export class Hub {
   }
 
   setConfig(changes) {
-    const unknown = [...(changes.tools ?? []), ...(changes.approval ?? [])].filter((t) => !ALL_TOOLS.includes(t));
+    const unknown = (changes.tools ?? []).filter((t) => !ALL_TOOLS.includes(t));
     const config = this.store.set(changes);
     this.emit({ type: "info", text: `The agent's cards were updated${changes.source ? ` by ${changes.source}` : ""}.` });
     return unknown.length ? { config, ignored: unknown } : { config };
@@ -175,20 +173,12 @@ export class Hub {
     };
     if (!this.agent) return reply("I'm not connected to the world yet.", "error");
 
-    const ask = (question, tool) => {
-      if (tool) this.setCard(tool, "waiting", "Waiting for the teacher");
-      this.emit({ type: "approval", text: question });
-      this.emitStatus();
-      if (source === "chat") this.chat(question);
-    };
-
     const manual = text.match(/^!(\w+)\s*(.*)$/);
     if (manual) {
       const name = manual[1];
       this.setCard(name, "running");
-      const result = await this.agent.run({ function: { name, arguments: manual[2] || "{}" } }, requester, ask);
+      const result = await this.agent.run({ function: { name, arguments: manual[2] || "{}" } }, requester);
       this.finishCard(name, result);
-      this.emit({ type: "approval-done" });
       return reply(result);
     }
 
@@ -220,7 +210,6 @@ export class Hub {
     };
     try {
       const answer = await this.agent.handle(requester, text, {
-        ask,
         onStep,
         autonomous,
         signal: run.controller.signal,
@@ -239,7 +228,6 @@ export class Hub {
       this.run = null;
       this.lastTokens = run.tokens ?? 0;
       if (run.tokens) this.emit({ type: "usage", text: `${run.tokens} tokens used` });
-      this.emit({ type: "approval-done" });
       this.emitStatus();
     }
   }
@@ -283,7 +271,6 @@ export class Hub {
   stop(stopMoving = () => {}) {
     if (!this.run) return false;
     this.run.controller.abort();
-    this.gate.answer(false);
     stopMoving();
     return true;
   }

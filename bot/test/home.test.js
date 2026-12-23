@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homePlan } from "../src/bot/plans.js";
-import { HomeStore, countDecor, decorSpots, homeState, inHomeShell, sizeFor } from "../src/bot/home.js";
+import { HomeStore, countDecor, decorSpots, homeState, inHomeShell, onSite, siteOf, sizeFor } from "../src/bot/home.js";
 
 const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z === z);
 
@@ -87,6 +87,7 @@ test("a finished plank house turns to stone by itself, walls first, keeping some
   for (let x = -2; x < 8; x++) for (let z = -4; z < 8; z++) world.set(`${x},63,${z}`, "grass_block");
   const plan = homePlan({ width: 5, depth: 5, height: 2 });
   for (const b of plan.blocks) world.set(`${b.x},${64 + b.y},${b.z}`, "oak_planks");
+  for (const b of plan.floor) world.set(`${b.x},63,${b.z}`, "oak_planks");
   world.delete("0,64,3"); // a hole a creeper made
   const stack = { name: "cobblestone", type: data.itemsByName.cobblestone.id, count: 40 };
   const bot = {
@@ -152,4 +153,19 @@ test("the ground around the house is not dug, beyond it and trees above it are",
   assert.ok(inHomeShell(home, { x: 6, y: 62, z: 6 }));
   assert.ok(!inHomeShell(home, { x: 2, y: 63, z: -3 }));
   assert.ok(!inHomeShell(home, { x: 6, y: 65, z: 2 }), "a tree next to it");
+});
+
+test("the house has a floor inside and in the doorway, and no hole starts there", () => {
+  const { floor } = homePlan({ width: 5, depth: 5, height: 3 });
+  assert.equal(floor.length, 10);
+  assert.ok(floor.every((c) => c.y === -1));
+  assert.ok(
+    floor.some((c) => c.x === 2 && c.z === 0),
+    "the doorway",
+  );
+  const site = siteOf({ origin: { x: 0, y: 64, z: 0 }, built: null, size: { width: 5, depth: 5, height: 3 } });
+  assert.equal(onSite(site, { x: 2, y: 64, z: 2 }), true, "even while it is being enlarged");
+  assert.equal(onSite(site, { x: 2, y: 30, z: 2 }), true);
+  assert.equal(onSite(site, { x: 12, y: 64, z: 2 }), false);
+  assert.equal(onSite(null, { x: 2, y: 64, z: 2 }), false);
 });

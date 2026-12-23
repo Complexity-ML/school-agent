@@ -43,8 +43,7 @@ export const DEFAULT_CONFIG = {
     "hunt",
     "smelt_item",
   ],
-  // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
-  approval: [],
+  // Rule card: blocks the bot never touches.
   forbiddenBlocks: [],
   maxSteps: 20,
   // Tokens the model may use for one order or goal: the agent stops when they are used up.
@@ -69,7 +68,6 @@ export function normalize(input = {}) {
     creativity: clamp(Number(c.creativity), 0, 1, DEFAULT_CONFIG.creativity),
     tools: unique(c.tools).filter((t) => ALL_TOOLS.includes(t)),
     knownTools: ALL_TOOLS,
-    approval: unique(c.approval).filter((t) => ALL_TOOLS.includes(t)),
     forbiddenBlocks: unique(c.forbiddenBlocks)
       .map((b) => String(b).trim().toLowerCase())
       .filter(Boolean)

@@ -4,7 +4,6 @@ import pathfinderPkg from "mineflayer-pathfinder";
 import { mineflayer as startViewer } from "prismarine-viewer";
 import { fileURLToPath } from "node:url";
 import { Agent } from "./agent/agent.js";
-import { ApprovalGate } from "./classroom/approval.js";
 import { ConfigStore } from "./agent/config.js";
 import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
@@ -16,9 +15,10 @@ import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
 import { avoidDeepWater, startBreathing } from "./bot/breath.js";
 import { followCamera } from "./bot/camera.js";
+import { startSight, watchFairPlay } from "./bot/sight.js";
 import { watchHand } from "./bot/hand.js";
 import { vitalsRoutes } from "./bot/vitals.js";
-import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
+import { HomeStore, countDecor, homeState, inHomeShell, siteOf } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
 import { tidyMoves } from "./bot/moves.js";
 import { startOverlay } from "./bot/overlay.js";
@@ -35,7 +35,6 @@ const panelPort = Number(env.PANEL_PORT ?? 3000);
 // Where the house stands survives a restart (gitignored, like the agent file).
 const homes = new HomeStore(env.HOME_FILE ?? fileURLToPath(new URL("../agents/home.json", import.meta.url)));
 const store = new ConfigStore(env.AGENT_FILE ?? fileURLToPath(new URL("../agents/current.json", import.meta.url)));
-const gate = new ApprovalGate({ teacher }); // the teacher approves from the panel, or in the game chat
 const getClient = makeClientFactory(env);
 
 const RECONNECT_MS = Number(env.RECONNECT_MS ?? 5000);
@@ -45,7 +44,6 @@ const say = makeChatter((line) => bot?.entity && bot.chat(line));
 
 const hub = new Hub({
   store,
-  gate,
   env,
   chat: say,
   log: (error) => console.error(error),
@@ -77,6 +75,8 @@ function connect() {
   current.loadPlugin(pathfinder);
   const release = []; // what to stop when this connection ends
 
+  const fairPlay = watchFairPlay(current); // from the start: the rights come with the login
+
   current.once("spawn", () => {
     const bot = current;
     // The house as the sensors see it (atHome), once it is finished.
@@ -84,6 +84,7 @@ function connect() {
       const h = homes.get();
       return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth, height: h.built.height } : null;
     };
+    bot.site = () => siteOf(homes.get());
     // Where it saw what it needs while exploring.
     bot.finds = {
       get: (name) => homes.get()?.finds?.[name],
@@ -98,11 +99,12 @@ function connect() {
     tidyMoves(movements, bot.registry);
     avoidDeepWater(movements);
     release.push(startBreathing(bot));
+    release.push(startSight(bot));
     release.push(closeDoorsBehind(bot));
     closeStrayWindows(bot);
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);
     // The house is never dug through either (it went in by the roof): it must use the door.
-    movements.exclusionAreasBreak.push((block) => (inHomeShell(bot.home(), block.position) ? 100 : 0));
+    movements.exclusionAreasBreak.push((block) => (inHomeShell(bot.site(), block.position) ? 100 : 0));
     bot.pathfinder.setMovements(movements);
     const viewers = [];
     const hand = watchHand(bot);
@@ -126,7 +128,6 @@ function connect() {
       getConfig: () => store.get(),
       getClient,
       executors,
-      gate,
       log: (line) => console.log(`  ${line}`),
     });
     release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, hide: executors.take_shelter, report: (text) => hub.reflex(text) }));
@@ -134,6 +135,7 @@ function connect() {
       ping: () => serverReady(bot),
       state: () => ({
         ...botState(bot),
+        fairPlay: fairPlay(),
         explored: homes.get()?.explored?.reached.length ?? 0,
         home: { ...homeState(homes.get()), ...countDecor(homes.get(), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name) },
       }),
@@ -145,7 +147,6 @@ function connect() {
 
     bot.on("chat", (username, text) => {
       if (username === bot.username) return;
-      if (gate.handleChat(username, text)) return hub.emit({ type: "approval-done" });
       if (text.startsWith("!")) return hub.submit(username, text, { source: "chat" });
       const match = text.match(new RegExp(`^${prefix}[,:]?\\s+(.+)`, "i"));
       if (!match) return;

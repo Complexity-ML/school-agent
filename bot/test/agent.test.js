@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Agent } from "../src/agent/agent.js";
-import { ApprovalGate } from "../src/classroom/approval.js";
 import { ALL_TOOLS, normalize } from "../src/agent/config.js";
 
 // An agent whose rule card makes dig_block and place_block wait for the teacher.
-const withApproval = () => normalize({ tools: ALL_TOOLS, approval: ["dig_block", "place_block"], forbiddenBlocks: [] });
 
 // A fake Token Factory client that replays scripted model messages.
 function scriptedClient(messages) {
@@ -42,43 +40,6 @@ test("runs a safe tool and returns the model's answer", async () => {
   const toolMessage = client.calls[1].at(-1);
   assert.equal(toolMessage.role, "tool");
   assert.equal(toolMessage.content, "Arrived next to Alice.");
-});
-
-test("with the approval card, a student's action waits for the teacher", async () => {
-  const gate = new ApprovalGate({ teacher: "Teacher" });
-  const client = scriptedClient([toolCall("1", "dig_block", { block: "oak_log", count: 2 }), { role: "assistant", content: "Done." }]);
-  let dug = false;
-  const asked = [];
-  const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { dig_block: () => ((dug = true), "Broke 2 oak_log.") } });
-  const pending = agent.handle("Alice", "cut two trees", { ask: (q) => asked.push(q) });
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(asked.length, 1);
-  assert.equal(dug, false);
-  assert.equal(gate.handleChat("Alice", "yes"), false, "students cannot approve");
-  assert.equal(gate.handleChat("Teacher", "yes"), true);
-  await pending;
-  assert.equal(dug, true);
-});
-
-test("a refused action is reported to the model, not executed", async () => {
-  const gate = new ApprovalGate({ teacher: "Teacher" });
-  const client = scriptedClient([toolCall("1", "place_block", { block: "dirt" }), { role: "assistant", content: "The teacher said no." }]);
-  let placed = false;
-  const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { place_block: () => ((placed = true), "ok") } });
-  const pending = agent.handle("Bob", "place dirt");
-  await new Promise((r) => setTimeout(r, 0));
-  gate.handleChat("Teacher", "no");
-  assert.equal(await pending, "The teacher said no.");
-  assert.equal(placed, false);
-  assert.match(client.calls[1].at(-1).content, /did not approve/);
-});
-
-test("nothing waits by default; the teacher's own requests never wait", () => {
-  const gate = new ApprovalGate({ teacher: "Teacher" });
-  assert.equal(gate.needsApproval("dig_block", "Alice"), false, "mining is free by default");
-  assert.equal(gate.needsApproval("dig_block", "Alice", ["dig_block"]), true);
-  assert.equal(gate.needsApproval("dig_block", "Teacher", ["dig_block"]), false);
-  assert.equal(gate.needsApproval("look_around", "Alice", ["dig_block"]), false);
 });
 
 test("unknown tools and bad arguments do not crash the loop", async () => {
@@ -205,7 +166,7 @@ test("one body: acting tools take turns, reading and stopping never wait", async
     stop: async () => (order.push("stop"), "stopped"),
   };
   const agent = new Agent({ client: scriptedClient([]), model: "m", executors });
-  const call = (name) => agent.run({ function: { name, arguments: "{}" } }, "Teacher", () => {});
+  const call = (name) => agent.run({ function: { name, arguments: "{}" } });
   const build = call("build_plan");
   const dig = call("dig_block");
   assert.equal(await call("stop"), "stopped");

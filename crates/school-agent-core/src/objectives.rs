@@ -92,7 +92,7 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_dig_block", json!({ "block": "diamond_ore", "count": 3 }))]),
         objective(GEMS, "diamond_pickaxe", "Outil : pioche en diamant", "Le bot fabrique une pioche en diamant (3 diamants, 2 bâtons) s'il n'en a pas.", "input.inventory.diamond_pickaxe < 1",
             vec![("mc_craft_item", json!({ "item": "diamond_pickaxe" }))]),
-        objective(EXPLORE, "explore", "Explorer : 4 lieux", "Le bot part découvrir un nouvel endroit tant qu'il en connaît moins de 4, de jour comme de nuit, puis revient à ses autres objectifs.", "input.explored < 4",
+        objective(EXPLORE, "explore", "Explorer : 4 lieux", "Le bot agrandit son territoire tant qu'il connaît moins de 4 lieux : il cherche où trouver charbon, fer, or, lapis et diamant. Il part de jour, armé et en forme.", "input.explored < 4",
             vec![("mc_explore", json!({}))]),
     ]
 }

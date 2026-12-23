@@ -2,9 +2,10 @@
 // goes, then walk on to discover more of it.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { variants } from "./families.js";
+import { depthOf, digGallery } from "./gallery.js";
 import { fromTheGround, withTowers } from "./moves.js";
 import { digDown } from "./shaft.js";
+import { findKnown, oreVariants } from "./sight.js";
 import { Alarmed, bestWeapon, damageOf, tooFarTonight, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
@@ -30,7 +31,7 @@ function walkTo(bot, x, z, what) {
 
 // Walks until one of the blocks `ids` is within NEAR. True when it is; false after LEGS legs.
 export async function seek(bot, ids, what, shouldStop = () => false) {
-  const find = (maxDistance) => bot.findBlocks({ matching: ids, maxDistance, count: 256 }).find((p) => fromTheGround(bot, p));
+  const find = (maxDistance) => findKnown(bot, { matching: ids, maxDistance }).find((p) => fromTheGround(bot, p));
   let blocked = false; // the way down
   for (let leg = 0; !find(NEAR); leg++) {
     if (leg === LEGS || shouldStop()) return false;
@@ -44,6 +45,8 @@ export async function seek(bot, ids, what, shouldStop = () => false) {
       blocked = !(await digDown(bot, seen.y + 2, `the ${what}`, shouldStop));
       if (!blocked) continue;
     }
+    // An ore nobody has seen: walking around would not show it, digging does.
+    if (!seen && depthOf(what) !== undefined) return digGallery(bot, what, () => Boolean(find(NEAR)), shouldStop);
     // A far block: one leg towards it. Nothing in sight: keep the same heading, turn when blocked.
     const to = seen && !bot.seekBlocked ? legTowards(from, seen) : heading(bot, from);
     try {
@@ -93,8 +96,7 @@ function noteFinds(bot, memory) {
   const finds = { ...memory.get()?.finds };
   const found = [];
   for (const name of WANTED) {
-    const ids = variants(bot.registry.blocksByName, name).map((n) => bot.registry.blocksByName[n].id);
-    const [at] = bot.findBlocks({ matching: ids, maxDistance: FAR, count: 1 });
+    const [at] = findKnown(bot, { matching: oreVariants(bot, name), maxDistance: FAR });
     if (!at || finds[name]) continue;
     finds[name] = { x: at.x, y: at.y, z: at.z };
     found.push(name);

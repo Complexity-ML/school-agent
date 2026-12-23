@@ -68,7 +68,7 @@ export const en: Record<string, string> = {
   "Explorer": "Explore",
   "Explorer : 4 lieux": "Explore: 4 places",
   "Le bot marche jusqu'à un endroit qu'il ne connaît pas encore, du plus proche au plus loin de sa base, et dit ce qu'il y voit.": "The bot walks to a place it does not know yet, from the nearest to the farthest from its base, and says what it sees there.",
-  "Le bot part découvrir un nouvel endroit tant qu'il en connaît moins de 4, de jour comme de nuit, puis revient à ses autres objectifs.": "The bot sets out to discover a new place while it knows fewer than 4, day or night, then goes back to its other goals.",
+  "Le bot agrandit son territoire tant qu'il connaît moins de 4 lieux : il cherche où trouver charbon, fer, or, lapis et diamant. Il part de jour, armé et en forme.": "The bot widens its territory while it knows fewer than 4 places: it looks for coal, iron, gold, lapis and diamonds. It leaves by day, armed and healthy.",
   "Décorer la maison": "Decorate the house",
   "Le bot fabrique l'objet s'il ne l'a pas et le pose contre un mur, dans sa maison finie. S'il n'y a plus de place, il agrandit la maison.": "The bot makes the item if it has none and places it along a wall, inside its finished house. When there is no room left, it enlarges the house.",
   "Objet": "Item",

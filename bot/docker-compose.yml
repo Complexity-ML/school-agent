@@ -14,5 +14,8 @@ services:
       MODE: survival
       # no spawn protection: bots are not ops and must be able to build near spawn
       SPAWN_PROTECTION: "0"
+      # fair play: buried ores are sent as stone (Paper's anti-xray), see fair-play/
+      PATCH_DEFINITIONS: /fair-play
     volumes:
+      - ./fair-play:/fair-play:ro
       - ./data:/data

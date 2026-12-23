@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ApprovalGate } from "../src/classroom/approval.js";
 import { normalize } from "../src/agent/config.js";
 import { Hub } from "../src/classroom/hub.js";
 import { buildMcpServer } from "../src/classroom/mcp.js";
@@ -36,7 +35,7 @@ function controllableAgent() {
 }
 
 test("status shows the run, the step and each card's state", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   const agent = controllableAgent();
   hub.attach(agent, {});
   const done = hub.submit("Alice", "get wood", { mode: "auto" });
@@ -53,7 +52,7 @@ test("status shows the run, the step and each card's state", async () => {
 });
 
 test("a message sent during a mission goes to the agent's inbox", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   const agent = controllableAgent();
   hub.attach(agent, {});
   const done = hub.submit("Alice", "get wood", { mode: "auto" });
@@ -65,7 +64,7 @@ test("a message sent during a mission goes to the agent's inbox", async () => {
 });
 
 test("every event reaches subscribers and activity", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   const seen = [];
   hub.subscribe((e) => seen.push(e.type));
   hub.attach({ handle: async () => "Hello!", run: async () => "" }, {});
@@ -77,8 +76,8 @@ test("every event reaches subscribers and activity", async () => {
   );
 });
 
-test("the MCP server is closed: School Agent tools only, and none can approve", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+test("the MCP server is closed: School Agent tools only", async () => {
+  const hub = new Hub({ store: memoryStore() });
   const server = buildMcpServer(hub);
   const names = Object.keys(server._registeredTools).sort();
   assert.deepEqual(names, [
@@ -95,11 +94,10 @@ test("the MCP server is closed: School Agent tools only, and none can approve", 
     "update_agent",
     "use_tool",
   ]);
-  assert.ok(!names.some((n) => /approv/.test(n)));
 });
 
 test("order() returns the tools the agent used, in order", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   const agent = controllableAgent();
   hub.attach(agent, {}, { ping: async () => true });
   const pending = hub.order("Alice", "get wood", { plan: true });
@@ -113,7 +111,7 @@ test("order() returns the tools the agent used, in order", async () => {
 });
 
 test("order() fails at once when Minecraft does not answer the ping", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   hub.attach(controllableAgent(), {}, { ping: async () => false });
   const { ok, result } = await hub.order("Alice", "hello");
   assert.equal(ok, false);
@@ -121,7 +119,7 @@ test("order() fails at once when Minecraft does not answer the ping", async () =
 });
 
 test("detach() leaves the hub without an agent until the bot connects again", async () => {
-  const hub = new Hub({ store: { get: () => ({ name: "Scout" }), onChange: () => {} }, gate: {} });
+  const hub = new Hub({ store: { get: () => ({ name: "Scout" }), onChange: () => {} } });
   hub.attach({}, {}, { ping: async () => true });
   hub.detach();
   const result = await hub.useTool("me", "look_around");
@@ -130,7 +128,7 @@ test("detach() leaves the hub without an agent until the bot connects again", as
 });
 
 test("useTool() returns the bot's state after the tool, for the cards' conditions", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   hub.attach(controllableAgent(), {}, { ping: async () => true, state: () => ({ inventory: { oak_log: 3 }, health: 20 }) });
   const { ok, state } = await hub.useTool("me", "dig_block", { block: "oak_log" });
   assert.equal(ok, true);
@@ -138,7 +136,7 @@ test("useTool() returns the bot's state after the tool, for the cards' condition
 });
 
 test("an Agent card's settings reach the agent; running out of actions is not a success", async () => {
-  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const hub = new Hub({ store: memoryStore() });
   const agent = controllableAgent();
   hub.attach(agent, {}, { ping: async () => true, state: () => ({ health: 12 }) });
   const run = buildMcpServer(hub)._registeredTools.run_goal;

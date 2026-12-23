@@ -4,9 +4,6 @@ import express from "express";
 import { fileURLToPath } from "node:url";
 import { mcpHandler } from "./mcp.js";
 
-const YES = ["yes", "y", "ok", "oui"];
-const NO = ["no", "n", "non"];
-
 export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, stopMoving }) {
   const app = express();
   app.use(express.json({ limit: "200kb" }));
@@ -33,7 +30,6 @@ export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, st
     const send = (line) => res.write(`data: ${JSON.stringify(line)}\n\n`);
     for (const line of hub.history) send(line);
     send({ type: "status", status: hub.status() });
-    if (hub.gate.pending) send({ type: "approval", text: hub.gate.pending.description });
     const unsubscribe = hub.subscribe(send);
     // Heartbeat: if the page stops receiving these, it knows the link is down.
     const heartbeat = setInterval(() => send({ type: "ping", time: Date.now() }), 10_000);
@@ -43,33 +39,14 @@ export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, st
     });
   });
 
-  // The teacher's chat: orders, goals, messages during a mission, and yes/no for approvals.
+  // The teacher's chat: orders, goals, messages during a mission.
   app.post("/api/command", (req, res) => {
     const text = String(req.body?.text ?? "")
       .trim()
       .slice(0, 500);
     if (!text) return res.status(400).json({ error: "empty command" });
-    const answer = text.toLowerCase();
-    if (hub.gate.pending && (YES.includes(answer) || NO.includes(answer))) {
-      hub.gate.answer(YES.includes(answer));
-      hub.emit({ type: "you", who: teacher, text });
-      hub.emit({ type: "approval-done" });
-      hub.emitStatus();
-      return res.json({ answered: true });
-    }
     const order = hub.submit(teacher, text, { mode: req.body?.mode === "auto" ? "auto" : "ask", source: "panel" });
     res.json({ received: true, id: order.id }); // pong: the order is received, its id follows it
-  });
-
-  app.post("/api/approve", (req, res) => {
-    const ok = Boolean(req.body?.ok);
-    const answered = hub.gate.answer(ok);
-    if (answered) {
-      hub.emit({ type: "you", who: teacher, text: ok ? "Approved." : "Refused." });
-      hub.emit({ type: "approval-done" });
-      hub.emitStatus();
-    }
-    res.json({ answered });
   });
 
   app.post("/api/stop", (_req, res) => res.json({ stopped: hub.stop(stopMoving) }));

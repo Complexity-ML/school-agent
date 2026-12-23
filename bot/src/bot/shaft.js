@@ -2,6 +2,7 @@
 // block it looks at what is under it and beside it, and moves over when there is a hole, water or lava.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { onSite } from "./home.js";
 import { Alarmed, alarm, digBlock, equipFor, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
@@ -33,7 +34,7 @@ function soundPlace(bot, feet) {
     for (let z = -AROUND; z <= AROUND; z++) {
       const at = feet.offset(x, 0, z);
       const [here, head] = [bot.blockAt(at), bot.blockAt(at.offset(0, 1, 0))];
-      if ((x || z) && !isLiquid(here) && !isLiquid(head) && soundBelow((p) => bot.blockAt(p), at)) places.push(at);
+      if ((x || z) && !onSite(bot.site?.(), at) && !isLiquid(here) && !isLiquid(head) && soundBelow((p) => bot.blockAt(p), at)) places.push(at);
     }
   return places.sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet));
 }
@@ -59,7 +60,7 @@ export async function digDown(bot, y, what, done = () => false) {
     const danger = alarm(bot);
     if (danger) throw new Alarmed(`I stopped on the way down to ${what}: ${danger}.`);
     const feet = bot.entity.position.floored();
-    if (!soundBelow((p) => bot.blockAt(p), feet)) {
+    if (onSite(bot.site?.(), feet) || !soundBelow((p) => bot.blockAt(p), feet)) {
       const place = soundPlace(bot, feet)[moves++ % 3]; // the first one may be out of reach
       if (!place || moves > 12) return false;
       await travel(bot, new goals.GoalBlock(place.x, place.y, place.z), `sound ground to dig down to ${what}`, 15000).catch((error) => {

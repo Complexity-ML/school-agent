@@ -1,15 +1,13 @@
 // A closed MCP server: an MCP client (Claude, for example) can only see and program
-// this School Agent and act in its Minecraft world. It acts with a student's rights:
-// risky actions still wait for the teacher, and it can never approve them, read keys,
-// or reach anything outside the game.
+// this School Agent and act in its Minecraft world. It can never
+// read keys or reach anything outside the game.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 
 const INSTRUCTIONS = `School Agent: a classroom Minecraft agent. You can read and change how the agent is
 programmed (its cards: name, model, instructions, tools, rules), look at its world, give it orders or a goal,
-stop it, and read its recent activity. Breaking or placing blocks may wait for the teacher's approval,
-which only a human can give in the teacher panel or the game chat. Nothing here reaches outside the game.`;
+stop it, and read its recent activity. Nothing here reaches outside the game.`;
 
 const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 
@@ -35,8 +33,7 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "get_status",
     {
       title: "Live status",
-      description:
-        "Is the agent running, on which order or goal, at which step, is an approval pending, and the live state of each tool card (running, ok, error, waiting, refused).",
+      description: "Is the agent running, on which order or goal, at which step, and the live state of each tool card (running, ok, error, refused).",
       annotations: { readOnlyHint: true },
     },
     async () => text(hub.status()),
@@ -54,7 +51,6 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
         instructions: z.string().max(2000).optional(),
         creativity: z.number().min(0).max(1).optional(),
         tools: z.array(z.string()).optional(),
-        approval: z.array(z.string()).optional().describe("Tools that wait for the teacher's approval"),
         forbiddenBlocks: z.array(z.string()).optional(),
         maxSteps: z.number().int().min(1).max(50).optional(),
         autoEat: z.boolean().optional().describe("Reflex: eat when hungry"),
@@ -74,7 +70,7 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "send_order",
     {
       title: "Give an order",
-      description: "Give the agent one order in plain language and wait for its answer (it may wait for the teacher's approval).",
+      description: "Give the agent one order in plain language and wait for its answer.",
       inputSchema: { order: z.string().min(1).max(500) },
     },
     async ({ order }) => outcome(await hub.order(MCP_USER, order, { source: "mcp" })),
@@ -153,7 +149,7 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "get_activity",
     {
       title: "Recent activity",
-      description: "The latest events: orders, the agent's steps and thoughts, answers, approvals.",
+      description: "The latest events: orders, the agent's steps and thoughts and answers.",
       inputSchema: { limit: z.number().int().min(1).max(100).optional() },
       annotations: { readOnlyHint: true },
     },
