@@ -88,7 +88,7 @@ export async function collectDrops(bot, position, radius = 5) {
     if (!bot.entities[drop.id]) continue; // already picked up
     const picked = waitFor(bot, "playerCollect", (collector, collected) => collector?.id === bot.entity.id && collected?.id === drop.id, 4000);
     try {
-      await bot.pathfinder.goto(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0.5));
+      await travel(bot, new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0.5), "the drop", 8000);
     } catch {
       // unreachable drop: leave it
     }
@@ -145,7 +145,7 @@ export async function craft(bot, itemName, count = 1) {
   }
   if (!recipe) throw new Error(missingIngredients(bot, item, Boolean(table)));
 
-  if (table) await bot.pathfinder.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2));
+  if (table) await travel(bot, new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), "the crafting table");
   const before = countOf(bot, item.id);
   const times = Math.max(1, Math.ceil(count / recipe.result.count));
   for (let i = 0; i < times; i++) {
@@ -166,6 +166,97 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Ping/pong with the world: resolves when the server's own events make check() true,
 // instead of guessing a delay. Resolves false on timeout.
+// A trip with a time limit. An unreachable goal (bot on a roof, target behind water) can keep the
+// pathfinder searching for ever, and since actions take turns that would freeze every other card.
+export const TRAVEL_MS = 30000;
+// Server teleports in a row with no progress: the server refuses every move.
+export const PUSHBACK_LIMIT = 20;
+
+// The server refuses the bot's moves and puts it back every tick. Seen in a one-block-wide tunnel:
+// the pathfinder cuts a corner diagonally, mineflayer's physics slides along the corner block at head
+// height, the server counts it as walking into that block. Caught by travel(), which retries carefully.
+export class PushedBack extends Error {}
+
+export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS) {
+  try {
+    return await trip(bot, goal, what, timeoutMs);
+  } catch (error) {
+    if (!(error instanceof PushedBack)) throw error;
+    // Careful retry: no diagonal moves (no corner cutting) and no sprint (no overshoot).
+    const normal = bot.pathfinder.movements;
+    const careful = Object.assign(Object.create(Object.getPrototypeOf(normal)), normal, { allowSprinting: false });
+    careful.getMoveDiagonal = () => {};
+    bot.pathfinder.setMovements(careful);
+    try {
+      return await trip(bot, goal, what, timeoutMs);
+    } finally {
+      bot.pathfinder.setMovements(normal);
+    }
+  }
+}
+
+function trip(bot, goal, what, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let path = "";
+    let pushedBack = 0;
+    let spot = null;
+    const onPath = (r) => (path = `${r.status}, ${r.path.length} steps`);
+    // Teleported back to the very same spot again and again: no progress at all.
+    const onPushedBack = () => {
+      const here = bot.entity.position.clone();
+      pushedBack = spot && here.distanceTo(spot) < 0.01 ? pushedBack + 1 : 1;
+      spot = here;
+      if (pushedBack >= PUSHBACK_LIMIT) end(new PushedBack(`The server keeps pushing me back on the way to ${what}.`));
+    };
+    const timer = setTimeout(
+      () => end(new Error(`I could not reach ${what} within ${Math.round(timeoutMs / 1000)} s${path ? ` (last path: ${path})` : ""}.`)),
+      timeoutMs,
+    );
+    let done = false;
+    function end(error) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      bot.removeListener?.("path_update", onPath);
+      bot.removeListener?.("forcedMove", onPushedBack);
+      if (error) {
+        // setGoal(null), not stop(): stop() with no path in progress leaves a flag that
+        // makes the next trip stop at once (mineflayer-pathfinder 2.4.5).
+        bot.pathfinder.setGoal(null);
+        reject(error);
+      } else resolve();
+    }
+    bot.on?.("path_update", onPath);
+    bot.on?.("forcedMove", onPushedBack);
+    bot.pathfinder.goto(goal).then(
+      () => end(),
+      (error) => end(error),
+    );
+  });
+}
+
+// Digging with a time limit: if the server cancels the dig (block out of reach, changed meanwhile)
+// mineflayer can wait for ever. The limit is the block's own dig time plus a margin.
+export async function digBlock(bot, block) {
+  const dig = bot.dig(block);
+  dig.catch(() => {});
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => {
+        bot.stopDigging();
+        reject(new Error(`I could not break the ${block.name}.`));
+      },
+      bot.digTime(block) + 5000,
+    );
+  });
+  try {
+    await Promise.race([dig, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function waitFor(emitter, event, check, timeoutMs = 2500) {
   return new Promise((resolve) => {
     if (check()) return resolve(true);
@@ -286,7 +377,7 @@ export async function placeNearby(bot, item) {
   for (const target of spots) {
     const here = bot.blockAt(target);
     // a snow layer is solid for mineflayer: clear it first, it breaks at once
-    if (here.name === "snow") await bot.dig(here);
+    if (here.name === "snow") await digBlock(bot, here);
     await bot.equip(item, "hand");
     try {
       await bot.placeBlock(bot.blockAt(target.offset(0, -1, 0)), { x: 0, y: 1, z: 0 });
@@ -314,7 +405,7 @@ export async function placeWithRoom(bot, item) {
     const side = bot.blockAt(feet.offset(dx, 0, dz));
     const below = bot.blockAt(feet.offset(dx, -1, dz));
     if (!side || side.boundingBox !== "block" || !side.diggable || below?.boundingBox !== "block") continue;
-    await bot.dig(side);
+    await digBlock(bot, side);
     placed = await placeNearby(bot, item);
     if (placed) return placed;
     break;
@@ -326,7 +417,7 @@ export async function placeWithRoom(bot, item) {
     [0, -4],
   ]) {
     try {
-      await bot.pathfinder.goto(new goals.GoalNear(feet.x + dx, feet.y, feet.z + dz, 1));
+      await travel(bot, new goals.GoalNear(feet.x + dx, feet.y, feet.z + dz, 1), "a free spot", 10000);
     } catch {
       continue;
     }

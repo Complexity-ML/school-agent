@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { placeNearby } from "../src/bot/survival.js";
+import { digBlock, placeNearby, travel } from "../src/bot/survival.js";
 
 // A tiny world: a map of "x,y,z" -> block name, air everywhere else.
 function fakeBot(world, feet) {
@@ -17,6 +17,8 @@ function fakeBot(world, feet) {
     blockAt,
     equip: async () => {},
     dig: async (block) => world.delete(`${block.position.x},${block.position.y},${block.position.z}`),
+    digTime: () => 0,
+    stopDigging: () => {},
     placeBlock: async (below) => {
       const target = below.position.offset(0, 1, 0);
       world.set(`${target.x},${target.y},${target.z}`, "crafting_table");
@@ -70,4 +72,70 @@ test("never places in the bot's own feet or head", async () => {
   const bot = fakeBot(world, new Vec3(0, 0, 0));
   assert.equal(await placeNearby(bot, table), null);
   assert.equal(bot.placed.length, 0);
+});
+
+test("a trip that never arrives ends with an error, and the pathfinder is stopped", async () => {
+  let stopped = false;
+  const bot = { pathfinder: { goto: () => new Promise(() => {}), setGoal: (goal) => (stopped = goal === null) } };
+  await assert.rejects(travel(bot, {}, "the oak_log", 20), /could not reach the oak_log/);
+  assert.ok(stopped);
+});
+
+test("a dig the server never confirms ends with an error", async () => {
+  let stopped = false;
+  const bot = { dig: () => new Promise(() => {}), digTime: () => 0, stopDigging: () => (stopped = true) };
+  const started = Date.now();
+  await assert.rejects(digBlock(bot, { name: "oak_log" }), /could not break the oak_log/);
+  assert.ok(stopped);
+  assert.ok(Date.now() - started < 6000);
+});
+
+test("blocks at arm's height come before the top of a cut tree", async () => {
+  const { reachableFirst } = await import("../src/bot/tools.js");
+  const bot = { entity: { position: new Vec3(0, 64, 0) } };
+  const floating = new Vec3(3, 71, 3); // 7 up, 8.7 away
+  const ground = new Vec3(9, 64, 0); // 9 away, at the feet
+  assert.deepEqual(reachableFirst(bot, [floating, ground]), [ground, floating]);
+});
+
+test("pushed back to the same spot again and again, the trip is retried without diagonals", async () => {
+  const { EventEmitter } = await import("node:events");
+  const movements = { allowSprinting: true, getMoveDiagonal: () => "diagonal" };
+  const used = [];
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(2.3, 67, 18.73) },
+    pathfinder: {
+      movements,
+      setMovements: (m) => (bot.pathfinder.movements = m),
+      setGoal: () => {},
+      goto: () => {
+        used.push(bot.pathfinder.movements);
+        // first trip: the server puts the bot back every tick; second trip arrives
+        if (used.length === 1) return new Promise(() => setImmediate(() => Array.from({ length: 20 }, () => bot.emit("forcedMove"))));
+        return Promise.resolve();
+      },
+    },
+  });
+  await travel(bot, {}, "the log", 1000);
+  assert.equal(used.length, 2);
+  assert.equal(used[1].allowSprinting, false);
+  assert.equal(used[1].getMoveDiagonal(), undefined);
+  assert.equal(bot.pathfinder.movements, movements, "normal movements are back");
+  assert.equal(bot.listenerCount("forcedMove"), 0);
+});
+
+test("a teleport now and then is not a pushback", async () => {
+  const { EventEmitter } = await import("node:events");
+  let arrive;
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0, 64, 0) },
+    pathfinder: { setGoal: () => {}, goto: () => new Promise((r) => (arrive = r)) },
+  });
+  const trip = travel(bot, {}, "x", 1000);
+  for (let i = 0; i < 30; i++) {
+    bot.entity.position = new Vec3(i, 64, 0); // moving on: each teleport lands somewhere new
+    bot.emit("forcedMove");
+  }
+  arrive();
+  await trip;
 });

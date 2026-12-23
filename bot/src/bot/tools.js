@@ -3,7 +3,7 @@
 import pathfinderPkg from "mineflayer-pathfinder";
 import { PLAN_FORMAT, buildOrder, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
-import { collectDrops, craft, eat, equipFor, gainedSince, hostilesNear, inventoryCounts, placeWithRoom, waitFor } from "./survival.js";
+import { collectDrops, craft, digBlock, eat, equipFor, gainedSince, hostilesNear, inventoryCounts, placeWithRoom, travel, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -103,7 +103,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     async come_to_player({ player: name }) {
       const p = player(name).position;
-      await bot.pathfinder.goto(new goals.GoalNear(p.x, p.y, p.z, 2));
+      await travel(bot, new goals.GoalNear(p.x, p.y, p.z, 2), name, 60000);
       return `Arrived next to ${name}.`;
     },
 
@@ -113,7 +113,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     async go_to({ x, y, z }) {
-      await bot.pathfinder.goto(new goals.GoalBlock(x, y, z));
+      await travel(bot, new goals.GoalBlock(x, y, z), `${x} ${y} ${z}`, 60000);
       return `Arrived at ${x} ${y} ${z}.`;
     },
 
@@ -126,20 +126,29 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const id = blockId(block);
       const before = inventoryCounts(bot);
       let done = 0;
-      for (let i = 0; i < Math.min(count, 16); i++) {
-        if (shouldStop()) break;
-        const target = bot.findBlock({ matching: id, maxDistance: RADIUS });
-        if (!target) break;
+      let reason = "";
+      const skipped = new Set(); // blocks the bot could not get or break: try the next one, three at most
+      while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
+        const spot = reachableFirst(bot, bot.findBlocks({ matching: id, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
+        if (!spot) break;
+        const target = bot.blockAt(spot);
         const problem = await equipFor(bot, target);
         if (problem) return done ? `Broke ${done} ${block}, then: ${problem}` : problem;
-        await bot.pathfinder.goto(new goals.GoalLookAtBlock(target.position, bot.world));
-        const gone = waitFor(bot, `blockUpdate:${target.position}`, (_old, now) => now?.type !== target.type, 4000);
-        await bot.dig(target);
-        if (!(await gone)) continue; // pong: the server confirms the block is gone
+        try {
+          await travel(bot, new goals.GoalLookAtBlock(target.position, bot.world), `the ${block} at ${spot}`, 20000);
+          const gone = waitFor(bot, `blockUpdate:${target.position}`, (_old, now) => now?.type !== target.type, 4000);
+          await digBlock(bot, target);
+          // pong: the server confirms the block is gone
+          if (!(await gone)) throw new Error(`the server did not confirm the ${block} at ${spot} broke`);
+        } catch (error) {
+          skipped.add(spot.toString());
+          reason = error.message;
+          continue;
+        }
         done++;
         await collectDrops(bot, target.position);
       }
-      if (!done) return `No ${block} within ${RADIUS} blocks.`;
+      if (!done) throw new Error(skipped.size ? `I could not get any ${block} (${reason}).` : `No ${block} within ${RADIUS} blocks.`);
       const gained = gainedSince(bot, before);
       return gained ? `Broke ${done} ${block} and picked up ${gained}.` : `Broke ${done} ${block} but picked nothing up.`;
     },
@@ -189,7 +198,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         const here = bot.blockAt(pos);
         if (here?.name === b.block) continue;
         try {
-          if (here && here.name !== "air" && here.boundingBox !== "empty") await bot.dig(here);
+          if (here && here.name !== "air" && here.boundingBox !== "empty") await digBlock(bot, here);
           await placeAt(bot, pos, b.block, creative);
           placed++;
         } catch {
@@ -208,6 +217,14 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       return "Said it.";
     },
   };
+}
+
+// Blocks at arm's height first: the nearest log is often the top of a tree whose trunk is gone,
+// out of reach without a ladder. Climbing costs more than walking, so height counts double.
+export function reachableFirst(bot, spots) {
+  const feet = bot.entity.position;
+  const cost = (p) => p.distanceTo(feet) + 2 * Math.max(0, p.y - feet.y - 2);
+  return [...spots].sort((a, b) => cost(a) - cost(b));
 }
 
 // Two blocks in front of the bot, at its feet level, snapped to the grid.
@@ -237,7 +254,7 @@ async function placeAt(bot, pos, name, creative) {
   }
   if (!item) throw new Error(`no ${name}`);
   if (bot.entity.position.floored().distanceTo(pos) > 4 || bot.entity.position.floored().equals(pos)) {
-    await bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, 3));
+    await travel(bot, new goals.GoalNear(pos.x, pos.y, pos.z, 3), "the build spot", 15000);
   }
   await bot.equip(item, "hand");
   for (const [dx, dy, dz] of FACES) {

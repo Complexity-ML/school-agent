@@ -195,3 +195,31 @@ test("counts the provider's tokens and stops when the budget is used up", async 
     "every call caps the answer",
   );
 });
+
+test("one body: acting tools take turns, reading and stopping never wait", async () => {
+  const order = [];
+  let release;
+  const executors = {
+    build_plan: () => new Promise((resolve) => (release = () => (order.push("build"), resolve("built")))),
+    dig_block: async () => (order.push("dig"), "dug"),
+    stop: async () => (order.push("stop"), "stopped"),
+  };
+  const agent = new Agent({ client: scriptedClient([]), model: "m", executors });
+  const call = (name) => agent.run({ function: { name, arguments: "{}" } }, "Teacher", () => {});
+  const build = call("build_plan");
+  const dig = call("dig_block");
+  assert.equal(await call("stop"), "stopped");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(order, ["stop"], "the dig waits for the build");
+  release();
+  assert.equal(await build, "built");
+  assert.equal(await dig, "dug");
+  assert.deepEqual(order, ["stop", "build", "dig"]);
+  // A failed action does not block the next one.
+  executors.dig_block = async () => {
+    throw new Error("no tree");
+  };
+  assert.match(await call("dig_block"), /^Failed: no tree/);
+  executors.dig_block = async () => "dug";
+  assert.equal(await call("dig_block"), "dug");
+});

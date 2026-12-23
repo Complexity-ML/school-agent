@@ -19,6 +19,9 @@ answer in one short sentence describing the program.`;
 export const PLANNED = "Planned: this becomes a card, it has not run yet.";
 // The answer is one or two sentences and tool calls are short: a cap keeps a confused model cheap.
 export const MAX_ANSWER_TOKENS = 400;
+// The bot has one body: tools that move it or change the world take turns, so two runs
+// (a cycle and a build, say) never fight over it. Reading and stopping never wait.
+const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop"]);
 
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
@@ -32,6 +35,7 @@ export class Agent {
     this.gate = gate;
     this.maxSteps = maxSteps;
     this.log = log;
+    this.body = Promise.resolve();
   }
 
   // options: ask(question) for approvals, onStep(event) to show progress,
@@ -114,11 +118,18 @@ export class Agent {
       ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`, name);
       if (!(await this.gate.request(what))) return "The teacher did not approve this action.";
     }
-    try {
-      return String(await execute(args));
-    } catch (error) {
-      return `Failed: ${error.message}`;
-    }
+    if (FREE_TOOLS.has(name)) return attempt(execute, args);
+    const turn = this.body.then(() => attempt(execute, args));
+    this.body = turn;
+    return turn;
+  }
+}
+
+async function attempt(execute, args) {
+  try {
+    return String(await execute(args));
+  } catch (error) {
+    return `Failed: ${error.message}`;
   }
 }
 
