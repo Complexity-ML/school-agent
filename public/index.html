@@ -18,6 +18,7 @@
   .msg.think { font-style: italic; color: #dfe7e2; }
   .msg.step { font: 12.5px/1.4 ui-monospace, Menlo, monospace; border-left: 3px solid #2f9e64; }
   .msg.done { background: rgba(47, 107, 79, .9); font-weight: 600; }
+  .msg.info, .msg.heard { font-size: 13px; color: #cfd6d1; }
   #feed { max-height: calc(100% - 130px); overflow: hidden; justify-content: flex-end; }
   .mode { display: flex; background: rgba(255,255,255,.1); border-radius: 10px; padding: 3px; }
   .mode button { background: transparent; padding: 8px 12px; color: rgba(255,255,255,.7); }
@@ -82,7 +83,13 @@
     const ev = JSON.parse(e.data);
     if (ev.type === "approval") { $("approval-text").textContent = ev.text; $("approval").style.display = "block"; return; }
     if (ev.type === "approval-done") { $("approval").style.display = "none"; return; }
-    if (ev.type === "status") { document.body.classList.toggle("running", ev.running); $("status").textContent = ev.autonomous ? "Autonomous mode: working on the goal…" : "Agent working…"; return; }
+    if (ev.type === "status") {
+      const st = ev.status;
+      document.body.classList.toggle("running", Boolean(st.running));
+      $("status").textContent = st.mode === "auto" ? `Autonomous mode · step ${st.step}/${st.maxSteps}` : "Agent working…";
+      return;
+    }
+    if (ev.type === "config") return;
     add(ev.type, ev.who && ev.type === "you" ? `${ev.who}: ${ev.text}` : ev.text);
   };
 

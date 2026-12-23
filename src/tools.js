@@ -23,13 +23,13 @@ export const TOOL_DEFINITIONS = [
   fn("stop", "Stop moving and following."),
   fn(
     "dig_block",
-    "Find the nearest blocks of a type (for example oak_log, stone, dirt) and break them. Needs teacher approval.",
+    "Find the nearest blocks of a type (for example oak_log, stone, dirt) and break them.",
     { block: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 16 } },
     ["block"],
   ),
   fn(
     "place_block",
-    "Place a block from the inventory next to the bot. Needs teacher approval.",
+    "Place a block from the inventory next to the bot.",
     { block: { type: "string" } },
     ["block"],
   ),

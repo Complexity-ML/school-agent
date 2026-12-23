@@ -1,8 +1,7 @@
-// Teacher approval for risky actions.
-// Students can ask for anything; actions that change the world (breaking or placing
-// blocks) wait until the teacher types "yes" or "no" in the chat.
+// Teacher approval, an optional rule card: the tools listed on it wait until the
+// teacher says "yes" or "no" (in the panel or the game chat). Nothing needs it by default.
 
-export const RISKY_TOOLS = new Set(["dig_block", "place_block"]);
+export const RISKY_TOOLS = new Set();
 
 export class ApprovalGate {
   constructor({ teacher, timeoutMs = 60_000 } = {}) {
@@ -11,8 +10,9 @@ export class ApprovalGate {
     this.pending = null;
   }
 
-  needsApproval(toolName, requester) {
-    if (!RISKY_TOOLS.has(toolName)) return false;
+  // risky: the tools that need approval (from the agent's rule card), default RISKY_TOOLS.
+  needsApproval(toolName, requester, risky) {
+    if (!(risky ? risky.includes(toolName) : RISKY_TOOLS.has(toolName))) return false;
     if (!this.teacher) return false; // no teacher configured: free play
     return requester !== this.teacher;
   }

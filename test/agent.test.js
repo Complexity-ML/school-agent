@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Agent } from "../src/agent.js";
 import { ApprovalGate } from "../src/approval.js";
+import { ALL_TOOLS, normalize } from "../src/config.js";
+
+// An agent whose rule card makes dig_block and place_block wait for the teacher.
+const withApproval = () => normalize({ tools: ALL_TOOLS, approval: ["dig_block", "place_block"], forbiddenBlocks: [] });
 
 // A fake Token Factory client that replays scripted model messages.
 function scriptedClient(messages) {
@@ -43,7 +47,7 @@ test("runs a safe tool and returns the model's answer", async () => {
   assert.equal(toolMessage.content, "Arrived next to Alice.");
 });
 
-test("a student's risky action waits for the teacher", async () => {
+test("with the approval card, a student's action waits for the teacher", async () => {
   const gate = new ApprovalGate({ teacher: "Teacher" });
   const client = scriptedClient([
     toolCall("1", "dig_block", { block: "oak_log", count: 2 }),
@@ -51,7 +55,7 @@ test("a student's risky action waits for the teacher", async () => {
   ]);
   let dug = false;
   const asked = [];
-  const agent = new Agent({ client, model: "m", gate, executors: { dig_block: () => ((dug = true), "Broke 2 oak_log.") } });
+  const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { dig_block: () => ((dug = true), "Broke 2 oak_log.") } });
   const pending = agent.handle("Alice", "cut two trees", { ask: (q) => asked.push(q) });
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(asked.length, 1);
@@ -69,7 +73,7 @@ test("a refused action is reported to the model, not executed", async () => {
     { role: "assistant", content: "The teacher said no." },
   ]);
   let placed = false;
-  const agent = new Agent({ client, model: "m", gate, executors: { place_block: () => ((placed = true), "ok") } });
+  const agent = new Agent({ client, model: "m", gate, getConfig: withApproval, executors: { place_block: () => ((placed = true), "ok") } });
   const pending = agent.handle("Bob", "place dirt");
   await new Promise((r) => setTimeout(r, 0));
   gate.handleChat("Teacher", "no");
@@ -78,11 +82,12 @@ test("a refused action is reported to the model, not executed", async () => {
   assert.match(client.calls[1].at(-1).content, /did not approve/);
 });
 
-test("the teacher's own risky requests run directly", () => {
+test("nothing waits by default; the teacher's own requests never wait", () => {
   const gate = new ApprovalGate({ teacher: "Teacher" });
-  assert.equal(gate.needsApproval("dig_block", "Teacher"), false);
-  assert.equal(gate.needsApproval("dig_block", "Alice"), true);
-  assert.equal(gate.needsApproval("look_around", "Alice"), false);
+  assert.equal(gate.needsApproval("dig_block", "Alice"), false, "mining is free by default");
+  assert.equal(gate.needsApproval("dig_block", "Alice", ["dig_block"]), true);
+  assert.equal(gate.needsApproval("dig_block", "Teacher", ["dig_block"]), false);
+  assert.equal(gate.needsApproval("look_around", "Alice", ["dig_block"]), false);
 });
 
 test("unknown tools and bad arguments do not crash the loop", async () => {
@@ -109,7 +114,7 @@ test("autonomous mode chains steps and ends with finish", async () => {
   });
   const result = await agent.handle("Teacher", "collect wood", { autonomous: true, onStep: (e) => steps.push(e) });
   assert.equal(result, "I collected 2 oak logs.");
-  assert.deepEqual(steps.map((s) => s.kind + ":" + (s.name ?? s.text)), [
+  assert.deepEqual(steps.filter((s) => s.kind !== "start").map((s) => s.kind + ":" + (s.name ?? s.text)), [
     "think:First I look for trees.",
     "tool:look_around",
     "tool:dig_block",
@@ -128,4 +133,15 @@ test("autonomous mode stops when aborted", async () => {
   const result = await agent.handle("Teacher", "explore", { autonomous: true, signal: controller.signal });
   assert.equal(result, "Stopped by the teacher.");
   assert.equal(client.calls.length, 1);
+});
+
+test("messages sent during a mission reach the model at the next step", async () => {
+  const client = scriptedClient([toolCall("1", "look_around", {}), toolCall("2", "finish", { summary: "Switched to birch." })]);
+  const queue = [];
+  const steps = [];
+  const agent = new Agent({ client, model: "m", executors: { look_around: () => (queue.push({ from: "Teacher", text: "take birch instead" }), "ok") } });
+  const result = await agent.handle("Alice", "get wood", { autonomous: true, inbox: () => queue.splice(0), onStep: (e) => e.kind !== "start" && steps.push(e.kind) });
+  assert.equal(result, "Switched to birch.");
+  assert.ok(client.calls[1].some((m) => m.role === "user" && m.content.includes("take birch instead")));
+  assert.deepEqual(steps, ["tool", "heard"]);
 });

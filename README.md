@@ -4,11 +4,13 @@
 
 A Minecraft agent for the classroom. Students give it orders in plain language in the
 game chat ("agent, bring me some wood"). An open model on **Nebius Token Factory**
-turns each order into actions, and the bot carries them out. Actions that change the
-world, breaking or placing blocks, wait for the teacher to type `yes` in the chat.
+turns each order into actions, and the bot carries them out. Give it a goal in
+autonomous mode and it chains the steps on its own: look, act, check, until it is done.
 
-Students learn how an AI agent works by watching one: it looks around, picks a
-tool, reports what it did, and asks a human before acting where it matters.
+Students learn how an AI agent works by programming one: they choose its model, write
+its instructions, give it tool cards (it can only do what its tools allow) and rule
+cards (forbidden blocks, step limit, and optionally tools that wait for the teacher's
+approval), then watch it think and act.
 
 Built for the [Nebius AI Builder Hackathon](https://nebiusaibuilderhackathon.devpost.com/).
 
@@ -29,7 +31,16 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
   runs the tool calls the model returns, and feeds the results back, for at most 6 steps.
 - `src/tools.js`: the 9 tools (look around, inventory, come to a player, follow, go to,
   stop, dig, place, say) as JSON schemas, and their Mineflayer implementations.
-- `src/approval.js`: the teacher approval gate.
+- `src/approval.js`: the optional teacher approval rule.
+- `src/config.js`: the agent's cards (name, provider, model, instructions, tools, rules).
+- `src/providers.js`: Nebius Token Factory by default; any OpenAI-compatible API or a
+  local Ollama also work. Keys stay in the server's environment.
+- `src/hub.js`: every order (game chat, panel, MCP) goes through it; it keeps the live
+  status of the run and of each card, and one event stream.
+- `src/mcp.js`: a closed MCP server at `/mcp`. An MCP client (Claude, for example) can
+  read and program this agent, look at its world, give it orders or goals, stop it and
+  read its status and activity. It acts with a student's rights: it can never approve
+  an action, read a key, or reach anything outside the game.
 - `src/panel.js` and `public/`: the teacher panel, a web page with the bot's camera in
   full screen, a command bar, the agent's last steps and the approval prompt.
 
@@ -55,8 +66,13 @@ Minecraft 1.21.4 and type in the chat:
 ```
 agent come to me
 agent what do you see around you?
-agent cut 3 oak logs        <- the teacher is asked to approve
+agent cut 3 oak logs
+agent goal: build a small shelter    <- autonomous mode
 ```
+
+In the panel, choose **Autonomous** to give a goal, type a message while it works to
+steer it, and press **Stop** at any time. If an approval rule is set, the request shows
+at the top of the panel: click Approve or type `yes`.
 
 ## Configuration
 
@@ -66,7 +82,9 @@ agent cut 3 oak logs        <- the teacher is asked to approve
 | `NEBIUS_MODEL` | `meta-llama/Meta-Llama-3.1-8B-Instruct-fast` | Any Token Factory model with function calling |
 | `MC_HOST`, `MC_PORT` | `localhost`, `25565` | Minecraft server |
 | `MC_USERNAME`, `MC_AUTH` | `SchoolAgent`, `offline` | Bot account (`microsoft` for online servers) |
-| `TEACHER` | empty | Player who approves risky actions; empty means free play |
+| `TEACHER` | `Teacher` | Name of the teacher (panel, and player who may approve in the game chat) |
+| `LLM_BASE_URL`, `LLM_API_KEY` | empty | Optional other OpenAI-compatible provider |
+| `OLLAMA_BASE_URL` | `http://localhost:11434/v1/` | Optional local Ollama |
 | `CALL_PREFIX` | `agent` | Word that starts a request |
 | `PANEL_PORT` | `3000` | Teacher panel |
 | `VIEWER_PORT`, `VIEWER_FIRST_PERSON` | `3007`, `true` | Bot camera (prismarine-viewer); `0` disables it |

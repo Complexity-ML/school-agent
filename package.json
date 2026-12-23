@@ -13,11 +13,13 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "canvas": "^3.2.5",
     "express": "^4.22.3",
     "mineflayer": "^4.39.1",
     "mineflayer-pathfinder": "^2.4.5",
     "openai": "^7.82.1",
-    "prismarine-viewer": "^1.33.0"
+    "prismarine-viewer": "^1.33.0",
+    "zod": "^4.6.7"
   }
 }

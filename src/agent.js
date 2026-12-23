@@ -4,7 +4,7 @@ import { FINISH_TOOL, TOOL_DEFINITIONS } from "./tools.js";
 export const SYSTEM_PROMPT = `You are School Agent, a friendly helper inside a Minecraft world used in a classroom.
 Students give you orders in plain language. Use the tools to act, then answer in one or two short sentences.
 Always look around before acting if you are unsure where things are.
-Breaking or placing blocks needs the teacher's approval: the system handles that, just call the tool.
+Some tools may need the teacher's approval: the system handles that, just call the tool.
 Never pretend you did something a tool did not confirm. Answer in the student's language.`;
 
 export const AUTONOMOUS_PROMPT = `You are now in autonomous mode: you are given a goal, not a single order.
@@ -13,9 +13,13 @@ what you are about to do and why. After acting, check the result (look_around, i
 If a step fails, try another way. When the goal is reached, or cannot be reached, call finish with a short summary.`;
 
 export class Agent {
-  constructor({ client, model, executors, gate, maxSteps = 6, log = () => {} }) {
+  // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
+  // agent the student built with cards (tools, instructions, rules, model).
+  constructor({ client, model, getConfig, getClient, executors, gate, maxSteps = 6, log = () => {} }) {
     this.client = client;
     this.model = model;
+    this.getConfig = getConfig ?? (() => null);
+    this.getClient = getClient;
     this.executors = executors;
     this.gate = gate;
     this.maxSteps = maxSteps;
@@ -23,19 +27,35 @@ export class Agent {
   }
 
   // options: ask(question) for approvals, onStep(event) to show progress,
-  // autonomous (goal mode), maxSteps, signal (AbortSignal to stop).
-  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal } = {}) {
-    const limit = maxSteps ?? (autonomous ? 30 : this.maxSteps);
+  // autonomous (goal mode), maxSteps, signal (AbortSignal to stop),
+  // inbox() returning messages sent while the agent works ([{ from, text }]).
+  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [] } = {}) {
+    const config = this.getConfig();
+    const client = this.getClient ? this.getClient(config?.provider) : this.client;
+    if (!client) throw new Error(`The model provider "${config?.provider}" is not configured on the server.`);
+    const model = config?.model ?? this.model;
+    const limit = maxSteps ?? (autonomous ? (config?.maxSteps ?? 30) : this.maxSteps);
+    let system = autonomous ? `${SYSTEM_PROMPT}\n\n${AUTONOMOUS_PROMPT}` : SYSTEM_PROMPT;
+    if (config) {
+      system += `\n\nYour name is ${config.name}.`;
+      if (config.instructions) system += `\nYour student programmed you with these instructions:\n${config.instructions}`;
+      if (config.forbiddenBlocks.length) system += `\nNever break or place these blocks: ${config.forbiddenBlocks.join(", ")}.`;
+    }
     const messages = [
-      { role: "system", content: autonomous ? `${SYSTEM_PROMPT}\n\n${AUTONOMOUS_PROMPT}` : SYSTEM_PROMPT },
+      { role: "system", content: system },
       { role: "user", content: autonomous ? `${requester} gives you this goal: ${text}` : `${requester}: ${text}` },
     ];
-    const tools = autonomous ? [...TOOL_DEFINITIONS, FINISH_TOOL] : TOOL_DEFINITIONS;
+    const enabled = config ? TOOL_DEFINITIONS.filter((t) => config.tools.includes(t.function.name)) : TOOL_DEFINITIONS;
+    const tools = autonomous ? [...enabled, FINISH_TOOL] : enabled;
     let step = 0;
     while (step < limit) {
       if (signal?.aborted) return "Stopped by the teacher.";
-      const response = await this.client.chat.completions.create(
-        { model: this.model, messages, tools, tool_choice: "auto", temperature: 0.2 },
+      for (const note of inbox()) {
+        messages.push({ role: "user", content: `${note.from} says while you work: ${note.text}` });
+        onStep({ kind: "heard", text: `${note.from}: ${note.text}` });
+      }
+      const response = await client.chat.completions.create(
+        { model, messages, tools, tool_choice: "auto", temperature: config?.creativity ?? 0.2 },
         signal ? { signal } : undefined,
       );
       const message = response.choices[0].message;
@@ -49,6 +69,7 @@ export class Agent {
         if (call.function.name === FINISH_TOOL.function.name) {
           return parseArgs(call)?.summary || "Goal finished.";
         }
+        onStep({ kind: "start", step, name: call.function.name, args: call.function.arguments });
         const result = await this.run(call, requester, ask);
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
         onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
@@ -64,9 +85,14 @@ export class Agent {
     if (!execute) return `Unknown tool ${name}.`;
     const args = parseArgs(call);
     if (!args) return "The arguments were not valid JSON.";
-    if (this.gate?.needsApproval(name, requester)) {
+    const config = this.getConfig();
+    if (config && !config.tools.includes(name)) return `The tool ${name} is not one of my cards.`;
+    if (config && typeof args.block === "string" && config.forbiddenBlocks.includes(args.block.toLowerCase())) {
+      return `My rules forbid touching ${args.block}.`;
+    }
+    if (this.gate?.needsApproval(name, requester, config?.approval)) {
       const what = `${requester} wants me to ${name.replace("_", " ")} ${JSON.stringify(args)}`;
-      ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`);
+      ask(`${what}. ${this.gate.teacher}, approve? (yes/no)`, name);
       if (!(await this.gate.request(what))) return "The teacher did not approve this action.";
     }
     try {
