@@ -5,7 +5,7 @@ import { PLAN_FORMAT, buildOrder, parsePlan } from "../src/bot/plans.js";
 test("the documented example parses", () => {
   const plan = parsePlan(PLAN_FORMAT);
   assert.deepEqual(plan.size, { x: 3, y: 2, z: 3 });
-  assert.deepEqual(plan.materials, { oak_planks: 15, glass: 1 });
+  assert.deepEqual(plan.materials, { planks: 15, glass: 1 });
 });
 
 test("legend can be on its own lines and accept minecraft: names", () => {

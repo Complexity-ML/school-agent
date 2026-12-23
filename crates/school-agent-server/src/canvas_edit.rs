@@ -407,7 +407,7 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
     let is_trigger = |c: &Value| school_agent_core::catalog::find(c["kind"].as_str().unwrap_or("")).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger);
     // Objectif prioritaire (l'abri) : il s'insère juste après la tête du cycle, la carte que le
     // déclencheur lance. Les fils qui partaient de cette tête repartent de l'objectif.
-    let head = o.first.then(|| wires.values().find(|w| cards.get(w["source"].as_str().unwrap_or("")).is_some_and(|c| is_trigger(c)))).flatten().and_then(|w| w["target"].as_str()).map(str::to_string);
+    let head = o.first.then(|| wires.values().find(|w| cards.get(w["source"].as_str().unwrap_or("")).is_some_and(&is_trigger))).flatten().and_then(|w| w["target"].as_str()).map(str::to_string);
     let mut detached: Vec<(String, String)> = Vec::new();
     if let Some(head) = &head {
         for (id, w) in wires.iter().filter(|(_, w)| w["source"] == json!(head) && w["sourcePort"] == "out") {
@@ -457,7 +457,8 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
             for c in cards.values().filter(|c| c["zoneId"] == z["id"]) {
                 let (id, kind) = (c["id"].as_str().unwrap_or(""), c["kind"].as_str().unwrap_or(""));
                 for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default().into_iter().filter(|p| p.port_type != PortType::Tool) {
-                    if !wired.contains(&(id, port.id.as_str())) && !(kind == "condition" && port.id == "yes") {
+                    let taken = wired.contains(&(id, port.id.as_str())) || (kind == "condition" && port.id == "yes");
+                    if !taken {
                         open.push((id.to_string(), port.id.clone()));
                     }
                 }
@@ -523,14 +524,14 @@ mod objective_tests {
         assert_eq!(zones.len(), 2, "cycle + objectif");
         assert!(cards.values().any(|c| c["kind"] == "schedule" && c["config"]["frequence"] == "minutes"));
         let cond = cards.values().find(|c| c["kind"] == "condition").unwrap();
-        assert_eq!(cond["config"]["rule"], "input.inventory.oak_log < 8");
+        assert_eq!(cond["config"]["rule"], "input.inventory.log < 8");
         let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
         assert!(wires.values().any(|w| w["source"] == look["id"] && w["target"] == cond["id"]));
 
         add_objective(&doc, false, &palette(), "planks").unwrap();
         let [cards, zones, wires] = read(&doc);
         assert_eq!(zones.len(), 3);
-        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_planks < 8").unwrap();
+        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.planks < 8").unwrap();
         let dig = cards.values().find(|c| c["kind"] == "mc_dig_block").unwrap();
         let into = |source: &Value, port: &str| wires.values().any(|w| w["source"] == source["id"] && w["sourcePort"] == port && w["target"] == planks["id"]);
         assert!(into(cond, "no"), "objectif atteint : on passe au suivant");
@@ -545,7 +546,7 @@ mod objective_tests {
         add_objective(&doc, false, &palette(), "shelter").unwrap();
         let [cards, _, wires] = read(&doc);
         let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
-        let wood = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_log < 8").unwrap();
+        let wood = cards.values().find(|c| c["config"]["rule"] == "input.inventory.log < 8").unwrap();
         let danger = cards.values().find(|c| c["config"]["rule"] == "input.sensors.danger == true").unwrap();
         let shelter = cards.values().find(|c| c["kind"] == "mc_take_shelter").unwrap();
         let wired = |a: &Value, port: &str, b: &Value| wires.values().any(|w| w["source"] == a["id"] && w["sourcePort"] == port && w["target"] == b["id"]);
@@ -557,7 +558,7 @@ mod objective_tests {
         // Un objectif ordinaire ajouté ensuite se branche toujours à la fin.
         add_objective(&doc, false, &palette(), "planks").unwrap();
         let [cards, _, wires] = read(&doc);
-        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_planks < 8").unwrap();
+        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.planks < 8").unwrap();
         assert!(wires.values().any(|w| w["source"] == wood["id"] && w["sourcePort"] == "no" && w["target"] == planks["id"]));
     }
 

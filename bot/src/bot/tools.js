@@ -4,6 +4,7 @@ import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
+import { isA, variants } from "./families.js";
 import {
   collectDrops,
   craft,
@@ -37,14 +38,14 @@ export const TOOL_DEFINITIONS = [
   fn("stop", "Stop moving and following."),
   fn(
     "dig_block",
-    "Find the nearest blocks of a type (for example oak_log, stone, dirt), break them with the best tool and pick up what drops.",
+    "Find the nearest blocks of a type (for example log, stone, dirt; log means any wood, oak_log only oak), break them with the best tool and pick up what drops.",
     { block: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 16 } },
     ["block"],
   ),
   fn("place_block", "Place a block from the inventory next to the bot.", { block: { type: "string" } }, ["block"]),
   fn(
     "craft_item",
-    "Craft an item (for example oak_planks, stick, crafting_table, wooden_pickaxe). Uses or places a crafting table when needed and says which ingredients are missing.",
+    "Craft an item (for example planks, stick, crafting_table, wooden_pickaxe; planks means any wood). Uses, places or makes a crafting table when needed and says which ingredients are missing.",
     { item: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 64 } },
     ["item"],
   ),
@@ -60,7 +61,7 @@ export const TOOL_DEFINITIONS = [
       width: { type: "integer", minimum: HOME_LIMITS.width[0], maximum: HOME_LIMITS.width[1] },
       depth: { type: "integer", minimum: HOME_LIMITS.depth[0], maximum: HOME_LIMITS.depth[1] },
       height: { type: "integer", minimum: HOME_LIMITS.height[0], maximum: HOME_LIMITS.height[1], description: "Wall height." },
-      material: { type: "string", description: "Block, e.g. oak_planks or cobblestone." },
+      material: { type: "string", description: "Block, e.g. planks (any wood), oak_planks or cobblestone." },
     },
     ["width", "depth"],
   ),
@@ -92,16 +93,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     if (!entity) throw new Error(`I can't see ${name}.`);
     return entity;
   };
-  const blockId = (name) => {
-    const block = bot.registry.blocksByName[name];
-    if (!block) throw new Error(`Unknown block "${name}".`);
-    return block.id;
+  const blockIds = (name) => {
+    const names = variants(bot.registry.blocksByName, name);
+    if (!names.length) throw new Error(`Unknown block "${name}".`);
+    return names.map((n) => bot.registry.blocksByName[n].id);
   };
+  const placeable = (name) => variants(bot.registry.blocksByName, name).some((n) => bot.registry.itemsByName[n]);
 
   const countItem = (name) =>
     bot.inventory
       .items()
-      .filter((i) => i.name === name)
+      .filter((i) => isA(i.name, name))
       .reduce((n, i) => n + i.count, 0);
 
   // Places `blocks` from `origin`: bottom layer first, far side first. Cells in `clear` are dug out
@@ -125,7 +127,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       const pos = origin.offset(b.x, b.y, b.z);
       onProgress({ done: i, total: order.length, block: b.block });
       const here = bot.blockAt(pos);
-      if (here?.name === b.block) continue;
+      if (isA(here?.name, b.block)) continue;
       if (partial && !creative && !countItem(b.block)) {
         missing++;
         continue;
@@ -185,22 +187,19 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     return placed;
   }
 
-  // An oak door in the doorway: crafted if needed, placed from outside so that it opens inwards.
+  // A wooden door in the doorway: crafted if needed, placed from outside so that it opens inwards.
   // Returns nothing when the door is there.
   async function placeDoor(at) {
-    if (bot.blockAt(at)?.name === "oak_door") return;
-    if (!countItem("oak_door")) {
-      if (countItem("oak_planks") < 6) throw new Error("6 oak_planks needed to make it");
-      await craft(bot, "oak_door", 1);
-    }
+    if (isA(bot.blockAt(at)?.name, "door")) return;
+    if (!countItem("door")) await craft(bot, "door", 1);
     await travel(bot, new goals.GoalNear(at.x + 0.5, at.y, at.z - 2, 1), "the front of my house", 15000);
     await bot.equip(
-      bot.inventory.items().find((i) => i.name === "oak_door"),
+      bot.inventory.items().find((i) => isA(i.name, "door")),
       "hand",
     );
     await bot.lookAt(at.offset(0.5, 0.5, 0.5), true);
     await bot.placeBlock(bot.blockAt(at.offset(0, -1, 0)), new Vec3(0, 1, 0));
-    if (bot.blockAt(at)?.name !== "oak_door") throw new Error("the server did not keep the door");
+    if (!isA(bot.blockAt(at)?.name, "door")) throw new Error("the server did not keep the door");
   }
 
   return {
@@ -254,7 +253,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     async dig_block({ block, count = 1 }) {
-      const id = blockId(block);
+      const ids = blockIds(block);
       const before = inventoryCounts(bot);
       let done = 0;
       let reason = "";
@@ -262,7 +261,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       let alarmed = null;
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
-        const spot = reachableFirst(bot, bot.findBlocks({ matching: id, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
+        const spot = reachableFirst(bot, bot.findBlocks({ matching: ids, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
         if (!spot) break;
         const target = bot.blockAt(spot);
         const problem = await equipFor(bot, target);
@@ -295,11 +294,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     },
 
     async place_block({ block }) {
-      const item = bot.inventory.items().find((i) => i.name === block);
+      const item = bot.inventory.items().find((i) => isA(i.name, block));
       if (!item) throw new Error(`I have no ${block}.`);
       const placed = await placeWithRoom(bot, item);
       if (!placed) throw new Error("There is no free spot next to me.");
-      return `Placed ${block}.`;
+      return `Placed ${item.name}.`;
     },
 
     craft_item({ item, count = 1 }) {
@@ -318,7 +317,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     async build_plan({ plan }) {
       const parsed = parsePlan(plan);
-      const unknown = Object.keys(parsed.materials).filter((b) => !bot.registry.blocksByName[b] || !bot.registry.itemsByName[b]);
+      const unknown = Object.keys(parsed.materials).filter((b) => !placeable(b));
       if (unknown.length) throw new Error(`I don't know these blocks: ${unknown.join(", ")}.`);
       const creative = bot.game?.gameMode === "creative";
       if (!creative) {
@@ -367,11 +366,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
 
     // The bot's own house, always at the same place: each call places what the materials allow
     // and the next call carries on, so the house grows as the bot gathers.
-    async build_home({ width = 5, depth = 5, height = 2, material = "oak_planks" }) {
+    async build_home({ width = 5, depth = 5, height = 2, material = "planks" }) {
       material = String(material)
         .toLowerCase()
         .replace(/^minecraft:/, "");
-      if (!bot.registry.blocksByName[material] || !bot.registry.itemsByName[material]) throw new Error(`I don't know the block ${material}.`);
+      if (!placeable(material)) throw new Error(`I don't know the block ${material}.`);
       const plan = homePlan({ width, depth, height, material });
       const size = `${plan.size.x}x${plan.size.z}, walls ${plan.size.y - 1} high`;
       const saved = home?.get();
@@ -416,28 +415,15 @@ export function reachableFirst(bot, spots) {
 
 // Ground under a footprint: the most common height of the natural surface (the house material,
 // leaves and logs do not count, so an unfinished house or a tree does not lift the floor).
-const NOT_GROUND = new Set([
-  "air",
-  "cave_air",
-  "water",
-  "lava",
-  "oak_leaves",
-  "birch_leaves",
-  "spruce_leaves",
-  "oak_log",
-  "birch_log",
-  "spruce_log",
-  "short_grass",
-  "tall_grass",
-  "snow",
-]);
+const isTree = (name) => name.endsWith("_leaves") || isA(name, "log");
+const NOT_GROUND = new Set(["air", "cave_air", "water", "lava", "short_grass", "tall_grass", "snow"]);
 export function groundLevel(bot, origin, size, material) {
   const heights = new Map();
   for (let z = 0; z < size.z; z++) {
     for (let x = 0; x < size.x; x++) {
       for (let y = origin.y + 4; y >= origin.y - 6; y--) {
         const b = bot.blockAt(new Vec3(origin.x + x, y, origin.z + z));
-        if (b && b.name !== material && !NOT_GROUND.has(b.name) && b.boundingBox === "block") {
+        if (b && !isA(b.name, material) && !isTree(b.name) && !NOT_GROUND.has(b.name) && b.boundingBox === "block") {
           heights.set(y, (heights.get(y) ?? 0) + 1);
           break;
         }
@@ -469,7 +455,7 @@ function frontOrigin(bot) {
 }
 
 const SHELTER_MAX_MS = 9 * 60 * 1000;
-const SHELTER_BLOCKS = ["dirt", "cobblestone", "oak_planks"];
+const SHELTER_BLOCKS = ["dirt", "cobblestone", "planks"];
 
 const FACES = [
   [0, -1, 0],
@@ -488,11 +474,12 @@ export function occupies(feet, cell) {
 }
 
 async function placeAt(bot, pos, name, creative) {
-  let item = bot.inventory.items().find((i) => i.name === name);
+  const carried = () => bot.inventory.items().find((i) => isA(i.name, name));
+  let item = carried();
   if (!item && creative) {
     const Item = (await import("prismarine-item")).default(bot.registry);
-    await bot.creative.setInventorySlot(36, new Item(bot.registry.itemsByName[name].id, 64));
-    item = bot.inventory.items().find((i) => i.name === name);
+    await bot.creative.setInventorySlot(36, new Item(bot.registry.itemsByName[variants(bot.registry.itemsByName, name)[0]].id, 64));
+    item = carried();
   }
   if (!item) throw new Error(`no ${name}`);
   if (occupies(bot.entity.position, pos)) {

@@ -10,7 +10,7 @@ const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z =
 
 test("a 5x5 house: walls 2 high with a door, a roof, the inside cleared", () => {
   const plan = homePlan({ width: 5, depth: 5, height: 2 });
-  assert.equal(plan.materials.oak_planks, 16 * 2 - 2 + 25);
+  assert.equal(plan.materials.planks, 16 * 2 - 2 + 25);
   assert.ok(!at(plan.blocks, 2, 0, 0) && !at(plan.blocks, 2, 1, 0), "door in the middle of the front wall");
   assert.ok(at(plan.clear, 2, 0, 0) && at(plan.clear, 2, 1, 0));
   assert.ok(at(plan.clear, 2, 1, 2), "inside is air");
@@ -47,7 +47,7 @@ test("the floor follows the ground, not a bump the bot stands on; holes under it
   world.set("2,64,2", "dirt");
   world.delete("0,63,0");
   world.delete("4,63,4");
-  world.set("1,65,0", "oak_planks");
+  world.set("1,65,0", "spruce_planks");
   const bot = {
     blockAt: (p) => {
       const name = world.get(`${p.x},${p.y},${p.z}`) ?? "air";
@@ -55,9 +55,9 @@ test("the floor follows the ground, not a bump the bot stands on; holes under it
     },
   };
   const size = { x: 5, y: 3, z: 5 };
-  const y = groundLevel(bot, new Vec3(0, 65, 0), size, "oak_planks");
+  const y = groundLevel(bot, new Vec3(0, 65, 0), size, "planks");
   assert.equal(y, 64);
-  const holes = foundation(bot, new Vec3(0, y, 0), size, "oak_planks").map((h) => `${h.x},${h.z}`);
+  const holes = foundation(bot, new Vec3(0, y, 0), size, "planks").map((h) => `${h.x},${h.z}`);
   assert.deepEqual(holes.sort(), ["0,0", "4,4"]);
 });
 

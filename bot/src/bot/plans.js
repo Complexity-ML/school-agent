@@ -1,6 +1,6 @@
 // Building plans, written as text layers that a student can type and a model can write:
 //
-//   legend: P=oak_planks G=glass .=air
+//   legend: P=planks G=glass .=air
 //   layer 1:
 //   PPPPP
 //   P...P
@@ -12,7 +12,7 @@
 // Layer 1 is the ground layer. In a layer, each line goes one block further away
 // (z) and each character one block to the right (x). "." or space is air.
 
-export const PLAN_FORMAT = `legend: P=oak_planks G=glass .=air
+export const PLAN_FORMAT = `legend: P=planks G=glass .=air
 layer 1:
 PPP
 P.P
@@ -93,7 +93,7 @@ export function buildOrder(blocks) {
 // old walls now inside get cleared, the old roof becomes part of the new one.
 export const HOME_LIMITS = { width: [3, 15], depth: [3, 15], height: [2, 6] };
 
-export function homePlan({ width = 5, depth = 5, height = 2, material = "oak_planks" } = {}) {
+export function homePlan({ width = 5, depth = 5, height = 2, material = "planks" } = {}) {
   const fit = (v, [lo, hi], name) => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`The house ${name} must be between ${lo} and ${hi}.`);

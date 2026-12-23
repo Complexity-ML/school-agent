@@ -257,7 +257,7 @@ mod tests {
             "tools": [{ "kind": "mc_dig_block", "config": { "block": "stone", "count": 5 } }, { "kind": "mc_build_home", "config": {} }],
         }))).unwrap();
         assert_eq!(args["tools"][0], json!({ "name": "dig_block", "args": { "block": "stone", "count": 5 } }));
-        assert_eq!(args["tools"][1]["args"]["material"], "oak_planks", "réglage jamais touché : valeur du catalogue");
+        assert_eq!(args["tools"][1]["args"]["material"], "planks", "réglage jamais touché : valeur du catalogue");
         assert_eq!(args["maxSteps"], 50);
         assert!(!args.contains_key("model"));
     }

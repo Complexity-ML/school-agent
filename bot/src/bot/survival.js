@@ -2,6 +2,7 @@
 // and the self-defence reflex. Messages are written for students: when something is
 // impossible the bot says why ("I need a pickaxe to mine stone").
 import pathfinderPkg from "mineflayer-pathfinder";
+import { familyOf, familyTotals, isA, isFamily, variants } from "./families.js";
 
 const { goals } = pathfinderPkg;
 
@@ -103,11 +104,12 @@ export function inventoryCounts(bot) {
   return counts;
 }
 
-// The bot after an action, as data a card condition can test: input.inventory.oak_log < 10.
+// The bot after an action, as data a card condition can test: input.inventory.log < 10.
 export function botState(bot) {
   const p = bot.entity?.position;
+  const counts = inventoryCounts(bot);
   return {
-    inventory: Object.fromEntries(inventoryCounts(bot)),
+    inventory: { ...Object.fromEntries(counts), ...familyTotals(counts) },
     health: Math.round(bot.health ?? 0),
     food: bot.food ?? 0,
     position: p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null,
@@ -175,6 +177,7 @@ export function gainedSince(bot, before) {
 
 // Crafts an item, using or placing a crafting table when the recipe needs one.
 export async function craft(bot, itemName, count = 1) {
+  if (isFamily(itemName)) return craftFamily(bot, itemName, count);
   await settle(bot);
   const item = bot.registry.itemsByName[itemName];
   if (!item) throw new Error(`Unknown item "${itemName}".`);
@@ -189,6 +192,10 @@ export async function craft(bot, itemName, count = 1) {
       if (carried) {
         table = await placeWithRoom(bot, carried);
         if (!table) throw new Error("I carry a crafting table but there is no free spot within reach to place it.");
+      } else if (itemName !== "crafting_table" && bot.recipesFor(item.id, null, 1, true)[0]) {
+        // Only the table is missing: make one (4 planks), as a player starting from nothing would.
+        await craft(bot, "crafting_table");
+        return craft(bot, itemName, count);
       }
     }
     if (table) recipe = bot.recipesFor(item.id, null, 1, table)[0];
@@ -210,6 +217,23 @@ export async function craft(bot, itemName, count = 1) {
   const made = countOf(bot, item.id) - before;
   if (made <= 0) throw new Error(missingIngredients(bot, item, Boolean(table)));
   return `Crafted ${made} ${itemName}.`;
+}
+
+// "planks" or "door": whatever wood the bot has, moving on to the next one when it runs out.
+async function craftFamily(bot, family, count) {
+  const made = [];
+  let left = count;
+  while (left > 0) {
+    const name = variants(bot.registry.itemsByName, family).find((n) => bot.recipesFor(bot.registry.itemsByName[n].id, null, 1, true)[0]);
+    if (!name) break;
+    const before = inventoryCounts(bot).get(name) ?? 0;
+    await craft(bot, name, left);
+    const n = (inventoryCounts(bot).get(name) ?? 0) - before;
+    made.push(`${n} ${name}`);
+    left -= n;
+  }
+  if (!made.length) throw new Error(`I can't craft ${family} yet: I'm missing ${family === "door" ? "6 planks of the same wood" : "a log"}.`);
+  return `Crafted ${made.join(", ")}.`;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -447,7 +471,10 @@ function missingIngredients(bot, item, hasTable) {
     .map((recipe) => ({ lack: lacks(recipe), unusual: unusual(recipe) }))
     .sort((a, b) => total(a.lack) - total(b.lack) || a.unusual - b.unusual)[0].lack;
   const any = recipes[0];
-  const missing = best.map(([name, n]) => `${n} ${name}`);
+  // "2 planks" rather than "2 oak_planks" when another wood would do as well
+  const names = new Set(recipes.flatMap((r) => r.delta.filter((d) => d.count < 0).map((d) => bot.registry.items[d.id]?.name ?? "")));
+  const anyWood = (family) => family && [...names].filter((n) => isA(n, family)).length > 1;
+  const missing = best.map(([name, n]) => `${n} ${anyWood(familyOf(name)) ? familyOf(name) : name}`);
   if (missing.length) return `I can't craft ${item.name} yet: I'm missing ${missing.join(", ")}.`;
   if (any.requiresTable && !hasTable) return `I need a crafting table to make ${item.name}.`;
   return `I can't craft ${item.name} right now.`;
