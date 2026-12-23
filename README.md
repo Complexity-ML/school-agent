@@ -111,7 +111,7 @@ To work on the bot itself, run it outside Docker (Node.js 22 or later): see [`bo
 
 The bot plays by a player's rules. The Minecraft server checks its speed, its reach and every block it breaks or places.
 
-- It knows an ore only after seeing it in a straight line from its eyes. For the others it digs down to the right depth and mines a gallery.
+- It knows an ore only after seeing it in a straight line from its eyes. For the others it digs down to the right depth and mines a gallery. It finds out about water, lava and caves only once it has uncovered them, and reacts: it closes the hole, goes another way, or swims.
 - The server provided here turns on Paper's anti-xray, so buried ores are never sent to the bot in the first place.
 - The bot reports what the server really enforces, under `fairPlay` in its state: survival mode, no operator rights, buried ores hidden.
 

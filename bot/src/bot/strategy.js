@@ -14,6 +14,7 @@ export const MOVES = {
   shield: { words: ["bouclier"], min: 2, max: 30, usual: 8 },
   rest: { words: ["repos", "récupérer"], min: 5, max: 120, usual: 120 },
   eat: { words: ["manger"] },
+  hunt: { words: ["chasser"], min: 1, max: 10, usual: 4 },
   swim: { words: ["nager"], min: 3, max: 25, usual: 12 },
   dig_up: { words: ["miner vers le haut", "remonter"], min: 1, max: 20, usual: 8 },
 };

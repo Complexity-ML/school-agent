@@ -5,12 +5,12 @@ import { isA } from "./families.js";
 import { onSite } from "./home.js";
 import { isTree } from "./moves.js";
 import { placeNow } from "./place.js";
+import { openCell, plug } from "./shaft.js";
 import { alarm, digBlock, equipFor, sleep } from "./survival.js";
 
 export const PILLAR_BLOCKS = ["dirt", "cobblestone", "cobbled_deepslate", "planks"];
 const DEEP = 6; // rock above the head from which the bot is in a mine, not under a ledge
 const SKY = 160;
-const FALLING = 12; // gravel keeps coming down
 const TRIES = 4;
 const isLiquid = (block) => /water|lava/.test(block?.name ?? "");
 const isSolid = (block) => block?.boundingBox === "block";
@@ -57,13 +57,11 @@ export async function climbStraight(bot, y, shouldStop = () => false) {
     if (shouldStop() || alarm(bot) || failed === TRIES) return false;
     const feet = bot.entity.position.floored();
     const above = feet.offset(0, 2, 0);
-    // Water that came in: it swims from here on. Lava: no further.
-    if (isLiquid(bot.blockAt(above)) || bot.blockAt(above.offset(0, 1, 0))?.name === "lava") return false;
     try {
-      for (let i = 0; i < FALLING && isSolid(bot.blockAt(above)); i++) {
-        await equipFor(bot, bot.blockAt(above));
-        await digBlock(bot, bot.blockAt(above));
-      }
+      // Water that comes in: it swims from here on. Lava: closed again, no further.
+      const state = await openCell(bot, above, { byHand: true });
+      if (state === "lava") await plug(bot, above);
+      if (state === "lava" || isLiquid(bot.blockAt(above))) return false;
       await stepUp(bot);
       failed = 0;
     } catch {

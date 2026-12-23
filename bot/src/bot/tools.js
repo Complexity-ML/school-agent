@@ -15,7 +15,7 @@ import { makeTactics } from "./tactics.js";
 import { hunt } from "./hunt.js";
 import { climbTo, explore, seek } from "./seek.js";
 import { climbStraight, stepUp, wayOut } from "./climb.js";
-import { center, digDown, soundBelow } from "./shaft.js";
+import { digDown } from "./shaft.js";
 import { findKnown, isOre } from "./sight.js";
 import { SMELTED, smelt } from "./smelt.js";
 import {

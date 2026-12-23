@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
 import { findKnown, sees } from "../src/bot/sight.js";
-import { notReadyToMine, safeAhead } from "../src/bot/gallery.js";
+import { notReadyToMine } from "../src/bot/gallery.js";
 
 // Stone everywhere except the `air` cells, one iron ore at `ore`.
 function world(ore, ...air) {
@@ -42,17 +42,6 @@ test("an ore in plain view is known, a buried one is not", () => {
 
 test("an ore open on a cave the bot is not in stays unknown", () => {
   assert.deepEqual(findKnown(world([8, 60, 0], ...room, [9, 60, 0]), { matching: [7], maxDistance: 32 }), []);
-});
-
-test("a gallery stops before a drop, water or lava", () => {
-  const at =
-    (special = {}) =>
-    (p) => ({ boundingBox: "block", name: "stone", diggable: true, ...special[`${p.x},${p.y},${p.z}`] });
-  const feet = new Vec3(0, 16, 0);
-  assert.equal(safeAhead(at(), feet, [1, 0]), true);
-  assert.equal(safeAhead(at({ "1,15,0": { boundingBox: "empty", name: "air" } }), feet, [1, 0]), false);
-  assert.equal(safeAhead(at({ "2,16,0": { boundingBox: "empty", name: "lava" } }), feet, [1, 0]), false);
-  assert.equal(safeAhead(at({ "1,18,0": { boundingBox: "empty", name: "water" } }), feet, [1, 0]), false);
 });
 
 test("no mine without a solid pickaxe, nor hurt", () => {

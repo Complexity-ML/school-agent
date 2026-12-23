@@ -1,35 +1,22 @@
 // Mining for an ore nobody has seen yet, as players do: down to the depth where it is common, then a
 // gallery straight ahead, with an eye on the walls.
 import pathfinderPkg from "mineflayer-pathfinder";
-import { digDown } from "./shaft.js";
-import { Alarmed, alarm, digBlock, equipFor, sleep, travel } from "./survival.js";
+import { digDown, openCell, plug } from "./shaft.js";
+import { Alarmed, alarm, travel } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
 const LEVELS = { coal_ore: 45, copper_ore: 48, iron_ore: 16, lapis_ore: 0, gold_ore: -16, redstone_ore: -58, diamond_ore: -58 };
 const LENGTH = 48; // blocks per call; the next one goes another way
-const FALLING = 8; // gravel and sand come down again
 const SIDES = [
   [1, 0],
   [0, 1],
   [-1, 0],
   [0, -1],
 ];
-const isLiquid = (block) => /water|lava|bubble_column|kelp|seagrass/.test(block?.name ?? "");
 const isSolid = (block) => block?.boundingBox === "block";
 
 export const depthOf = (ore) => LEVELS[ore];
-
-// One step further, two blocks high: firm ground, and no water or lava behind what is dug.
-export function safeAhead(blockAt, feet, [dx, dz]) {
-  const ahead = feet.offset(dx, 0, dz);
-  if (!isSolid(blockAt(ahead.offset(0, -1, 0)))) return false;
-  for (const cell of [ahead, ahead.offset(0, 1, 0)]) {
-    if (isSolid(blockAt(cell)) && blockAt(cell).diggable === false) return false;
-    if ([cell, cell.offset(dx, 0, dz), cell.offset(dz, 0, dx), cell.offset(-dz, 0, -dx)].some((p) => isLiquid(blockAt(p)))) return false;
-  }
-  return !isLiquid(blockAt(ahead.offset(0, 2, 0)));
-}
 
 // Why the bot should not go down yet, or null: a pickaxe that breaks at the bottom, or a wound, and the
 // trip was for nothing.
@@ -59,17 +46,20 @@ export async function digGallery(bot, ore, found, shouldStop = () => false) {
     if (danger) throw new Alarmed(`I stopped my gallery: ${danger}.`);
     const feet = bot.entity.position.floored();
     const side = SIDES[heading];
-    if (!safeAhead((p) => bot.blockAt(p), feet, side)) {
+    // It opens the two blocks ahead and looks: water, lava or a hole, and it goes another way.
+    const ahead = feet.offset(side[0], 0, side[1]);
+    let state = "open";
+    for (const cell of [ahead.offset(0, 1, 0), ahead]) {
+      state = await openCell(bot, cell);
+      if (state === "lava" || state === "water") await plug(bot, cell);
+      if (state !== "open") break;
+    }
+    if (state === "tool") return found(); // the pickaxe broke
+    if (state !== "open" || !isSolid(bot.blockAt(ahead.offset(0, -1, 0)))) {
       heading = (heading + 1) % SIDES.length;
       turns++;
       continue;
     }
-    const ahead = feet.offset(side[0], 0, side[1]);
-    for (const cell of [ahead.offset(0, 1, 0), ahead])
-      for (let i = 0; i < FALLING && isSolid(bot.blockAt(cell)); i++) {
-        if (await equipFor(bot, bot.blockAt(cell))) return found(); // the pickaxe broke
-        await digBlock(bot, bot.blockAt(cell)).catch(() => sleep(200)); // interrupted: once more
-      }
     try {
       await travel(bot, new goals.GoalBlock(ahead.x, ahead.y, ahead.z), "the end of my gallery", 8000);
     } catch (error) {

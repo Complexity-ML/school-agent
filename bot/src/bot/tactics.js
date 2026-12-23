@@ -8,8 +8,9 @@ import { stepUp } from "./climb.js";
 import { isA } from "./families.js";
 import { aim, climbs, inSight, reaches, recoverMs, towerHeight } from "./fight.js";
 import { onSite } from "./home.js";
+import { hunt } from "./hunt.js";
 import { occupies, placeAt } from "./place.js";
-import { center, soundBelow } from "./shaft.js";
+import { center } from "./shaft.js";
 import {
   BUILDING,
   DANGER_DISTANCE,
@@ -26,6 +27,7 @@ import {
   shieldOf,
   sleep,
   travel,
+  wantsToEat,
 } from "./survival.js";
 
 const { goals } = pathfinderPkg;
@@ -100,7 +102,7 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
   function newPlay(strategy) {
     const until = Date.now() + MAX_MS;
     const deaths = strategies.deaths;
-    const play = { placed: [], hole: null, stance: null };
+    const play = { placed: [], from: null, hole: null, stance: null };
     play.dead = () => strategies.deaths > deaths;
     play.over = () => shouldStop() || play.dead() || Date.now() > until || play.replaced();
     // Another strategy takes over when it comes first, or when this one's rule no longer holds.
@@ -295,8 +297,15 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
       }
     },
 
-    async eat() {
-      await eat(bot);
+    // As long as it is hungry and has something to eat.
+    async eat(play) {
+      while (wantsToEat(bot) && bestFood(bot) && !play.over()) await eat(bot);
+    },
+
+    // Meat, when it carries too little to heal.
+    async hunt(play, count) {
+      play.stance = null;
+      if (bot.food < HEALS_FROM) await hunt(bot, count, play.over);
     },
 
     // Up to the air through open water.
@@ -409,25 +418,27 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
     }
   }
 
-  // Three blocks down and one overhead: closed much sooner than walls, one block instead of eight.
-  // False when the ground is too hard or hollow.
+  // Three blocks down and one overhead: closed much sooner than walls, one block instead of eight. It
+  // finds out what is below as it digs. False when the ground is too hard, hollow or wet.
   async function digIn(play) {
     const top = bot.entity.position.floored();
     if (onSite(bot.site?.(), top)) return false; // never through its own floor
-    const below = [1, 2, 3].map((d) => bot.blockAt(top.offset(0, -d, 0)));
-    if (below.some((b) => b?.boundingBox !== "block" || !b.diggable) || !soundBelow((p) => bot.blockAt(p), top)) return false;
-    await equipFor(bot, below[0]);
-    if (below.reduce((ms, b) => ms + bot.digTime(b), 0) > DIG_IN_MS) return false;
+    let left = DIG_IN_MS;
     bot.placing = true; // both hands on the hole: a blow would only slow it down
     try {
       await center(bot, top);
       for (let d = 1; d <= 3; d++) {
         const feet = top.offset(0, 1 - d, 0);
-        if (!soundBelow((p) => bot.blockAt(p), feet)) return false;
+        const under = bot.blockAt(feet.offset(0, -1, 0));
+        if (under?.boundingBox !== "block" || !under.diggable) return false;
+        await equipFor(bot, under);
+        if ((left -= bot.digTime(under)) < 0) return false;
         // Too late to hide: what stands at the edge would come down too.
         if (foesNear(EDGE).length) return false;
-        await digBlock(bot, bot.blockAt(feet.offset(0, -1, 0)));
+        play.from = top;
+        await digBlock(bot, under);
         for (let i = 0; i < 20 && bot.entity.position.y > feet.y - 0.9; i++) await sleep(50);
+        if (bot.entity.position.y < feet.y - 1.5 || bot.entity.isInWater) return false; // a cave, or water
       }
       const lid = top.offset(0, -1, 0);
       await placeAt(bot, lid, buildingBlock(), false, true);
@@ -462,8 +473,9 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
       const b = bot.blockAt(pos);
       if (b?.boundingBox === "block") await digBlock(bot, b).catch(() => {});
     }
-    const top = play.hole;
+    const top = play.from;
     play.hole = null;
+    play.from = null;
     if (top) await climbTo(bot, top.y).catch(() => {});
   }
 
