@@ -15,8 +15,8 @@ export const MOVES = {
 };
 const MAX_MOVES = 8;
 const PER_AGENT = 6; // strategies the agent may keep: the oldest goes
-const PAUSE_MS = 20000; // a tactic that failed or changed nothing leaves its place to the next one
-const SHORT_MS = 5000;
+const PAUSE_MS = 20000; // a tactic that failed leaves its place to the next one
+const USELESS_MS = 60000; // it changed nothing: the work goes on meanwhile
 const HARD_FIGHT = 8; // health lost from which a fight is worth thinking about
 const KEPT = 10;
 
@@ -143,7 +143,8 @@ export class Strategies {
   // How a tactic ended, for the next choice and for the agent.
   ended(strategy, { seconds, healthBefore, healthAfter, against, failed = null, died = false, still = false }) {
     strategy.used++;
-    if (failed || (still && seconds * 1000 < SHORT_MS)) strategy.pausedUntil = this.now() + PAUSE_MS;
+    if (failed) strategy.pausedUntil = this.now() + PAUSE_MS;
+    else if (still && healthAfter <= healthBefore) strategy.pausedUntil = this.now() + USELESS_MS;
     if (!died)
       this.note({
         when: strategy.when,

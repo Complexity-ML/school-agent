@@ -142,3 +142,14 @@ test("the strategist agent reads the fights and arms a strategy after those of t
   );
   assert.equal(strategies.state().toReview, 0);
 });
+
+test("hurt with nothing to eat, it does not hide for nothing: the work goes on", async () => {
+  const strategies = store();
+  strategies.arm({ when: "hurt == true", moves: "rest" });
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, entities: {}, health: 6, food: 14, inventory: { items: () => [] } };
+  const tactics = makeTactics(bot, { strategies });
+  const started = Date.now();
+  assert.match(await tactics.play(), /health 6 to 6/);
+  assert.ok(Date.now() - started < 12000, "a short stop");
+  assert.equal(strategies.match(sensors(bot)), null, "it goes and finds food");
+});

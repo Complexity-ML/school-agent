@@ -746,7 +746,7 @@ export function bestFood(bot) {
 
 // Health only comes back from HEALS_FROM food up: a wounded bot eats before it is hungry.
 const HUNGRY = 14;
-const HEALS_FROM = 18;
+export const HEALS_FROM = 18;
 export const wantsToEat = (bot) => bot.food <= HUNGRY || (bot.health < 20 && bot.food < HEALS_FROM);
 
 export async function eat(bot) {

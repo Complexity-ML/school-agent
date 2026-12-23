@@ -9,12 +9,27 @@ import { climbs, reaches, towerHeight } from "./fight.js";
 import { onSite } from "./home.js";
 import { occupies, placeAt } from "./place.js";
 import { center, soundBelow } from "./shaft.js";
-import { BUILDING, DANGER_DISTANCE, SENSORS, bestFood, canGoOut, digBlock, eat, equipFor, hostilesNear, refuge, sensors, sleep, travel } from "./survival.js";
+import {
+  BUILDING,
+  DANGER_DISTANCE,
+  HEALS_FROM,
+  SENSORS,
+  bestFood,
+  canGoOut,
+  digBlock,
+  eat,
+  equipFor,
+  hostilesNear,
+  sensors,
+  sleep,
+  travel,
+} from "./survival.js";
 
 const { goals } = pathfinderPkg;
 const MAX_MS = 3 * 60 * 1000; // one tactic, all moves together
 const MAX_TACTICS = 4; // in a row, when the situation changes
 const RECOVERED = 18; // health at which it stops resting
+const USELESS_REST = 10; // seconds
 const DIG_IN_MS = 4000;
 const BESIEGED = 7;
 const SHORE = 16;
@@ -182,16 +197,18 @@ export function makeTactics(bot, { strategies, shouldStop = () => false }) {
       }
     },
 
-    // Until it is healed, the way is clear and the rule no longer holds.
+    // Until it is healed, the way is clear and the rule no longer holds. Hungry with nothing to eat, it
+    // does not heal: a short stop only, it needs to go and find food.
     async rest(play, seconds, strategy) {
-      const end = Date.now() + seconds * 1000;
-      const heals = () => bot.food >= 18 || Boolean(bestFood(bot));
+      const started = Date.now();
+      const heals = () => bot.food >= HEALS_FROM || Boolean(bestFood(bot));
+      const inTime = () => Date.now() - started < 1000 * (heals() || bot.health >= RECOVERED ? seconds : Math.min(seconds, USELESS_REST));
       const needed = () => {
         const s = sensors(bot);
         const besieged = onPillar(play) && foesNear(BESIEGED).length > 0;
         return besieged || strategies.holds(strategy, s) || !canGoOut(bot) || (s.health < RECOVERED && (heals() || s.enemyDistance < DANGER_DISTANCE));
       };
-      while (needed() && Date.now() < end && !play.over()) {
+      while (needed() && inTime() && !play.over()) {
         await hold(play);
         await sleep(500);
       }
