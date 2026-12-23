@@ -560,7 +560,11 @@ async fn exchange_code(s: &AppState, client_id: &str, f: &TokenForm) -> Grant {
             return Err(("invalid_target", "ressource différente de l'autorisation"));
         }
     }
-    let grant:Uuid=sqlx::query_scalar("INSERT INTO mcp_grants(user_id,client_id) VALUES($1,$2) RETURNING id")
+    // Un assistant qui se reconnecte garde ses droits : même client, même compte. Révoqué, il repart de zéro.
+    let grant:Uuid=sqlx::query_scalar(
+        "WITH known AS (SELECT id FROM mcp_grants WHERE user_id=$1 AND client_id=$2 ORDER BY created_at DESC LIMIT 1),
+              fresh AS (INSERT INTO mcp_grants(user_id,client_id) SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM known) RETURNING id)
+         SELECT id FROM known UNION ALL SELECT id FROM fresh")
         .bind(row.get::<Uuid,_>("user_id")).bind(client_id).fetch_one(&s.db).await.map_err(|_| ("server_error","erreur interne"))?;
     issue(s, grant, client_id, row.get("user_id"), &row.get::<String, _>("scope"), resource.as_deref()).await
 }

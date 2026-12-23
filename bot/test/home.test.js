@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homePlan } from "../src/bot/plans.js";
-import { HomeStore, countDecor, decorSpots, homeState, inHomeShell } from "../src/bot/home.js";
+import { HomeStore, countDecor, decorSpots, homeState, inHomeShell, sizeFor } from "../src/bot/home.js";
 
 const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z === z);
 
@@ -129,4 +129,19 @@ test("decoration stands along the walls, never in line with the door, and is cou
   assert.equal(countDecor(home, (p) => (p.x === 11 ? "chest" : "air")).chest, 3);
   assert.equal(countDecor(home, () => undefined).torch, 1, "too far to see: as last counted");
   assert.equal(countDecor({ origin: home.origin, built: null }, () => "torch").torch, 0, "no house, no decoration");
+});
+
+test("when the house grows, furniture in the new way in is taken back, the rest stays", () => {
+  const spots = (w) => decorSpots({ origin: { x: 0, y: 64, z: 0 }, built: { width: w, depth: w } });
+  const has = (list, p) => list.some((s) => s.x === p.x && s.z === p.z);
+  assert.ok(spots(5).some((p) => p.x === 3) && !spots(7).some((p) => p.x === 3), "x = 3 becomes the line of the door");
+  assert.ok(has(spots(7), { x: 1, z: 1 }), "along the left wall nothing moves");
+});
+
+test("the house grows with its furniture, just enough, up to the biggest size", () => {
+  const built = { width: 5, depth: 5, height: 2, material: "planks" };
+  assert.deepEqual(sizeFor(built, 6), built, "six pieces fit in 5x5");
+  assert.deepEqual(sizeFor(built, 7), { ...built, width: 7, depth: 7 });
+  assert.equal(sizeFor(built, 13).width, 9);
+  assert.equal(sizeFor(built, 500), null);
 });

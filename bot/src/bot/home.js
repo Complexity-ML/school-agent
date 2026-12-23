@@ -1,7 +1,9 @@
 // Where the bot's house stands and how big it is, kept on disk so that a restart does not
-// make the bot start a second house elsewhere. `built` is the size last finished.
+// make the bot start a second house elsewhere. `built` is the size last finished,
+// null while it is being enlarged; `size` is the size it is being enlarged to.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { HOME_LIMITS } from "./plans.js";
 
 export class HomeStore {
   constructor(file) {
@@ -33,6 +35,16 @@ export function decorSpots({ origin, built: { width, depth } }) {
       if (alongWall && x !== door) spots.push({ x: origin.x + x, y: origin.y, z: origin.z + z });
     }
   return spots;
+}
+
+// The size the house needs to hold `count` pieces: two blocks wider and deeper at a time, from the
+// same corner. Null when even the biggest house allowed is too small.
+export function sizeFor(built, count) {
+  for (let grow = 0; ; grow += 2) {
+    const size = { ...built, width: built.width + grow, depth: built.depth + grow };
+    if (size.width > HOME_LIMITS.width[1] || size.depth > HOME_LIMITS.depth[1]) return null;
+    if (decorSpots({ origin: { x: 0, y: 0, z: 0 }, built: size }).length >= count) return size;
+  }
 }
 
 // How many of each decoration stand in the house. Too far to see it: as last counted.

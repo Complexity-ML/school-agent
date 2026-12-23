@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { alarm, digBlock, placeNearby, travel, untilNight } from "../src/bot/survival.js";
+import { alarm, digBlock, placeNearby, outmatched, travel } from "../src/bot/survival.js";
 
 // A tiny world: a map of "x,y,z" -> block name, air everywhere else.
 function fakeBot(world, feet) {
@@ -184,10 +184,10 @@ test("sensors: night, nearest enemy and danger, read without acting", async () =
   bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(8, 64, 0) };
   assert.equal(sensors(bot).enemy, "zombie");
   assert.equal(sensors(bot).enemyDistance, 8);
-  assert.equal(sensors(bot).danger, true, "an enemy 8 blocks away");
+  assert.equal(sensors(bot).danger, false, "one zombie: the bot can take it on");
   bot.entities = {};
   bot.time.timeOfDay = 18000;
-  assert.equal(sensors(bot).danger, true, "night");
+  assert.equal(sensors(bot).danger, false, "the night does not stop the work");
 });
 
 test("movement sensor: says how the last trip went", async () => {
@@ -213,21 +213,19 @@ test("sensors: hunger, wounds, home", async () => {
   const s = sensors(bot);
   assert.equal(s.hungry, true);
   assert.equal(s.hurt, true);
-  assert.equal(s.danger, true, "low health is a danger");
   assert.equal(s.atHome, true);
 });
 
-test("alarm: an enemy close or low health interrupts an action; far or healthy does not", async () => {
+test("alarm: only monsters stronger than the bot interrupt an action", async () => {
   const { alarm } = await import("../src/bot/survival.js");
   const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 18000 }, entities: {}, health: 20 };
   assert.equal(alarm(bot), null, "night alone does not stop a harvest");
   bot.entities[1] = { name: "skeleton", type: "hostile", position: new Vec3(10, 64, 0) };
   assert.equal(alarm(bot), null, "10 blocks away: keep going");
   bot.entities[1].position = new Vec3(4, 64, 0);
-  assert.match(alarm(bot), /skeleton is 4 blocks away/);
-  bot.entities = {};
+  assert.equal(alarm(bot), null, "one skeleton: the reflexes deal with it");
   bot.health = 5;
-  assert.match(alarm(bot), /health is low/);
+  assert.match(alarm(bot), /stronger than me \(skeleton at 4 blocks, health 5/);
 });
 
 test("an alarm stops a trip and the movement sensor says so", async () => {
@@ -240,8 +238,8 @@ test("an alarm stops a trip and the movement sensor says so", async () => {
     pathfinder: { setGoal: () => {}, goto: () => new Promise(() => {}) },
   };
   const trip = travel(bot, {}, "the tree", 5000);
-  setTimeout(() => (bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(3, 64, 0) }), 50);
-  await assert.rejects(trip, (e) => e instanceof Alarmed && /zombie is 3 blocks away/.test(e.message));
+  setTimeout(() => (bot.entities[1] = { name: "warden", type: "hostile", position: new Vec3(3, 64, 0) }), 50);
+  await assert.rejects(trip, (e) => e instanceof Alarmed && /warden at 3 blocks/.test(e.message));
   assert.equal(sensors(bot).move, "interrupted");
 });
 
@@ -267,22 +265,28 @@ test("a window opened by accident is closed at once, not the one used to craft",
   assert.deepEqual(closed, [1]);
 });
 
-test("work begun by day stops at nightfall and the bot hides", async () => {
-  const bot = { game: { gameMode: "survival" }, time: { timeOfDay: 6000 }, health: 20, food: 20 };
-  const calls = [];
-  const work = async () => {
-    assert.equal(alarm(bot), null, "by day the work goes on");
-    bot.time.timeOfDay = 13500;
-    calls.push(alarm(bot));
-    return "Interrupted after 2 log.";
-  };
-  const shelter = async () => {
-    calls.push(alarm(bot)); // hiding must not be interrupted by the night itself
-    return "Sheltered.";
-  };
-  assert.equal(await untilNight(bot, work, shelter), "Interrupted after 2 log. Sheltered.");
-  assert.deepEqual(calls, ["night is falling", null]);
-
-  // Asked for at night: the student chose it, no shelter.
-  assert.equal(await untilNight(bot, async () => alarm(bot) ?? "done", shelter), "done");
+test("the bot hides only from monsters stronger than it, given its health and weapon", () => {
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 18000 }, entities: {}, health: 20, inventory: { items: () => [] } };
+  const face = (...names) => (bot.entities = Object.fromEntries(names.map((name, i) => [i, { name, type: "hostile", position: new Vec3(3 + i, 64, 0) }])));
+  assert.equal(outmatched(bot), false, "night alone");
+  face("zombie");
+  assert.equal(outmatched(bot), false, "bare hands against one zombie");
+  face("zombie", "zombie", "zombie");
+  assert.equal(outmatched(bot), false, "bare hands against three, unhurt: it tries");
+  bot.health = 14;
+  assert.equal(outmatched(bot), true, "it is losing");
+  bot.health = 20;
+  face(...Array(5).fill("zombie"));
+  assert.equal(outmatched(bot), true, "more than twice its strength: no fight");
+  bot.inventory.items = () => [{ name: "stone_sword" }];
+  face("zombie", "skeleton", "spider");
+  assert.equal(outmatched(bot), false, "a stone sword against three");
+  bot.health = 10;
+  assert.equal(outmatched(bot), true, "the same three at half health");
+  face("zombie");
+  assert.equal(outmatched(bot), false);
+  bot.health = 5;
+  assert.equal(outmatched(bot), true, "nearly dead: hide from anything");
+  bot.entities = {};
+  assert.equal(outmatched(bot), false, "nearly dead but alone: stopping would not heal it");
 });

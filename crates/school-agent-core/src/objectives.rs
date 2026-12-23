@@ -44,7 +44,7 @@ const DECOR: &str = "Décoration";
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
     vec![
-        objective(SAFETY, "shelter", "Abri : la nuit ou face aux monstres", "Le bot se met à l'abri tant qu'il fait nuit ou qu'un monstre est proche : abri d'urgence au début, sa maison ensuite. Passe avant les autres objectifs.", "input.sensors.danger == true",
+        objective(SAFETY, "shelter", "Abri : si les monstres sont plus forts", "Le bot travaille jour et nuit et se défend ; il ne se cache que si les monstres sont plus forts que lui, selon sa vie et son arme. Passe avant les autres objectifs.", "input.sensors.danger == true",
             vec![("mc_take_shelter", json!({}))]).first(),
         objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
         objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",

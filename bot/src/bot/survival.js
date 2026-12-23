@@ -121,9 +121,42 @@ export function botState(bot) {
 // Sensors: what the bot perceives, read without acting (0 tokens). Every bot card carries them in
 // its output and the engine reads them for any Condition that has none, so a rule can test
 // `input.sensors.hungry == true`, `input.sensors.enemyDistance < 8`... One comparison per rule:
-// `danger` sums up the usual reasons to hide.
+// `danger` is the one reason to hide: monsters stronger than the bot.
 export const ENEMY_RADIUS = 16;
 export const DANGER_DISTANCE = 12;
+const REFUGE_DISTANCE = 64;
+
+// The finished house, when it is close enough to run to.
+export function refuge(bot) {
+  const home = bot.home?.();
+  const p = bot.entity?.position;
+  return home && p && Math.hypot(p.x - home.origin.x, p.y - home.origin.y, p.z - home.origin.z) < REFUGE_DISTANCE ? home : null;
+}
+
+// Are the monsters around stronger than the bot? Neither the night nor a lone zombie stops the work:
+// it fights and carries on. Its strength is how many ordinary monsters it can take on, from its health
+// and its best weapon: two with bare hands, four with a stone sword, half as many at half health.
+// It gives them a fight first: it hides once it is losing, or at once from twice its strength.
+const LOSING = 14;
+const FIGHT_RADIUS = 8;
+const STRONG_FOES = { creeper: 2, witch: 2, cave_spider: 2, vindicator: 3, evoker: 4, piglin_brute: 4, ravager: 6, warden: 20 };
+export function outmatched(bot) {
+  if (!bot.entity?.position) return false;
+  const foes = hostilesNear(bot, FIGHT_RADIUS).reduce((n, e) => n + (STRONG_FOES[e.name] ?? 1), 0);
+  if (!foes) return false;
+  const health = bot.health ?? 20;
+  const weapon = bestWeapon(bot);
+  const arm = weapon
+    ? 3 +
+      Math.max(
+        0,
+        WEAPON_TIERS.findIndex((t) => weapon.name.startsWith(t)),
+      )
+    : 2;
+  const strength = (health / 20) * arm;
+  return health <= 6 || foes > 2 * strength || (health <= LOSING && foes > strength);
+}
+
 export function sensors(bot) {
   const time = bot.time?.timeOfDay ?? 0;
   const night = time >= 13000 && time < 23000; // when monsters spawn
@@ -146,7 +179,7 @@ export function sensors(bot) {
     onFire: Boolean((bot.entity?.metadata?.[0] ?? 0) & 0x01),
     inventoryFull: typeof bot.inventory?.emptySlotCount === "function" ? bot.inventory.emptySlotCount() === 0 : false,
     atHome: Boolean(home && bot.entity?.position && insideBox(bot.entity.position, home)),
-    danger: night || enemyDistance < DANGER_DISTANCE || health <= 6,
+    danger: outmatched(bot),
     move: bot.lastTrip?.status ?? "idle",
   };
 }
@@ -156,36 +189,12 @@ function insideBox(p, { origin, width, depth }) {
 }
 
 // Alarm: what must interrupt a long action (a harvest, a build, a trip) right now. The action stops
-// and says why; the reflexes (self-defence, eating) and the cards take it from there.
-export const ALARM_DISTANCE = 6;
-
-// Outdoor work begun by day stops at nightfall (see alarm: bot.dayTask) and the bot hides until morning,
-// whatever card started it. Work asked for at night goes on: the student chose it.
-export async function untilNight(bot, work, shelter) {
-  const survival = bot.game?.gameMode !== "creative";
-  bot.dayTask = survival && !sensors(bot).night;
-  const caught = () => {
-    const night = bot.dayTask && sensors(bot).night;
-    bot.dayTask = false;
-    return night;
-  };
-  try {
-    const result = await work();
-    return caught() ? `${result} ${await shelter()}` : result;
-  } catch (error) {
-    if (caught()) await shelter();
-    throw error;
-  } finally {
-    bot.dayTask = false;
-  }
-}
+// and says why; the cards take it from there. Weaker monsters are left to the self-defence reflex.
 export function alarm(bot) {
   const s = sensors(bot);
-  if (s.enemyDistance <= ALARM_DISTANCE) return `a ${s.enemy} is ${s.enemyDistance} blocks away`;
-  if (s.health <= 6) return `my health is low (${s.health}/20)`;
+  if (s.danger) return `the monsters are stronger than me (${s.enemy} at ${s.enemyDistance} blocks, health ${s.health}/20)`;
   if (s.oxygen <= 6) return "I am running out of air";
   if (s.onFire) return "I am on fire";
-  if (s.night && bot.dayTask) return "night is falling";
   return null;
 }
 
@@ -641,10 +650,16 @@ export function hostilesNear(bot, radius = 16) {
     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
 }
 
-async function equipWeapon(bot) {
-  const weapons = bot.inventory.items().filter((i) => i.name.endsWith("_sword") || i.name.endsWith("_axe"));
+const WEAPON_TIERS = ["wooden", "stone", "iron", "diamond", "netherite"];
+function bestWeapon(bot) {
+  const weapons = (bot.inventory?.items() ?? []).filter((i) => i.name.endsWith("_sword") || i.name.endsWith("_axe"));
   weapons.sort((a, b) => (a.name.endsWith("_sword") ? 0 : 1) - (b.name.endsWith("_sword") ? 0 : 1) || tier(a.name) - tier(b.name));
-  if (weapons[0]) await bot.equip(weapons[0], "hand");
+  return weapons[0];
+}
+
+async function equipWeapon(bot) {
+  const weapon = bestWeapon(bot);
+  if (weapon) await bot.equip(weapon, "hand");
 }
 
 // Reflexes that run on their own, outside the model: eating when hungry and, if the
