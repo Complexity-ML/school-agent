@@ -1,5 +1,5 @@
 use crate::{auth::sha256_hex, snapshot};
-use school_agent_core::{Canvas, CardFamily, PortType};
+use school_agent_core::{wires::TOOLS_PORT, Canvas, CardFamily, PortType};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -125,7 +125,7 @@ fn validate(rows: &[Rows; 3], beta: bool) -> Result<(), String> {
                         .iter()
                         .any(|p| p.port_type == PortType::Event)
             })
-            || c.wires.iter().any(|w| w.target == entry)
+            || c.wires.iter().any(|w| w.target == entry && w.target_port != TOOLS_PORT)
         {
             return Err(format!("Abonnement de zone invalide : {}", z.id));
         }
@@ -456,7 +456,7 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
             let mut open = Vec::new();
             for c in cards.values().filter(|c| c["zoneId"] == z["id"]) {
                 let (id, kind) = (c["id"].as_str().unwrap_or(""), c["kind"].as_str().unwrap_or(""));
-                for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default() {
+                for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default().into_iter().filter(|p| p.port_type != PortType::Tool) {
                     if !wired.contains(&(id, port.id.as_str())) && !(kind == "condition" && port.id == "yes") {
                         open.push((id.to_string(), port.id.clone()));
                     }

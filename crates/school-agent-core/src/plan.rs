@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use serde_json::json;
+
 use crate::canvas::{Canvas, CardInstance, Wire};
+use crate::wires::TOOLS_PORT;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
@@ -71,25 +74,26 @@ impl Plan {
     }
 }
 
-/// Construit le plan d'exécution depuis une carte sans entrée.
+/// Construit le plan d'exécution depuis une carte sans entrée. Un fil d'outil n'est pas une étape :
+/// la carte branchée n'est pas exécutée, elle est rangée dans `config.tools` de l'agent.
 pub fn build_plan(canvas: &Canvas, trigger: &str, has_inputs: impl Fn(&str) -> bool) -> Result<Plan, PlanError> {
     let start = canvas.cards.iter().find(|c| c.id == trigger).ok_or(PlanError::UnknownTrigger)?;
     if has_inputs(&start.kind) {
         return Err(PlanError::NotATrigger);
     }
+    let (tools, flow): (Vec<&Wire>, Vec<&Wire>) = canvas.wires.iter().partition(|w| w.target_port == TOOLS_PORT);
     // Cartes atteignables.
     let mut reach = BTreeSet::new();
     let mut queue = VecDeque::from([trigger.to_string()]);
     while let Some(id) = queue.pop_front() {
         if reach.insert(id.clone()) {
-            for w in canvas.wires.iter().filter(|w| w.source == id) {
+            for w in flow.iter().filter(|w| w.source == id) {
                 queue.push_back(w.target.clone());
             }
         }
     }
-    let wires: Vec<Wire> = canvas
-        .wires
-        .iter()
+    let wires: Vec<Wire> = flow
+        .into_iter()
         .filter(|w| reach.contains(&w.source) && reach.contains(&w.target))
         .cloned()
         .collect();
@@ -116,6 +120,18 @@ pub fn build_plan(canvas: &Canvas, trigger: &str, has_inputs: impl Fn(&str) -> b
     let steps = order
         .iter()
         .filter_map(|id| canvas.cards.iter().find(|c| &c.id == id).cloned())
+        .map(|mut card| {
+            let equipped: Vec<_> = tools
+                .iter()
+                .filter(|w| w.target == card.id)
+                .filter_map(|w| canvas.cards.iter().find(|c| c.id == w.source))
+                .map(|c| json!({ "kind": c.kind, "config": c.config }))
+                .collect();
+            if !equipped.is_empty() {
+                card.config.insert("tools".into(), json!(equipped));
+            }
+            card
+        })
         .collect();
     Ok(Plan { trigger: trigger.into(), steps, wires })
 }
@@ -145,6 +161,27 @@ mod tests {
         let ids: Vec<_> = p.steps.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c", "d"]);
         assert_eq!(p.wires.len(), 4);
+    }
+
+    #[test]
+    fn a_tool_wire_equips_the_agent_and_never_runs_the_card() {
+        let mut dig = card("dig", "mc_dig_block");
+        dig.config.insert("block".into(), json!("stone"));
+        let tool = |s: &str, t: &str| Wire { source_port: "tool".into(), target_port: TOOLS_PORT.into(), ..wire(s, t) };
+        let canvas = Canvas {
+            cards: vec![card("a", "schedule"), card("look", "x"), card("agent", "agent_goal"), dig],
+            // « look » est à la fois une étape du flux et un outil : son fil d'outil n'enchaîne rien.
+            wires: vec![wire("a", "look"), wire("a", "agent"), tool("dig", "agent"), tool("look", "agent")],
+            zones: vec![],
+        };
+        let p = build_plan(&canvas, "a", has_inputs).unwrap();
+        let mut ids: Vec<_> = p.steps.iter().map(|c| c.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["a", "agent", "look"], "la carte outil ne s'exécute pas");
+        assert_eq!(p.wires.len(), 2);
+        let tools = &p.card("agent").unwrap().config["tools"];
+        assert_eq!(tools[0], json!({ "kind": "mc_dig_block", "config": { "block": "stone" } }));
+        assert_eq!(tools[1]["kind"], "x");
     }
 
     #[test]

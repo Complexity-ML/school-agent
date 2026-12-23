@@ -56,6 +56,10 @@ async fn call(tool: &str, args: Map<String, Value>, limit: Duration) -> anyhow::
         if let Some(t) = tokens {
             out["tokens"] = json!(t);
         }
+        // Chaque décision de l'agent, dans l'ordre : outil choisi, réglages, résultat.
+        if let Some(steps) = data.get("steps").filter(|s| s.as_array().is_some_and(|s| !s.is_empty())) {
+            out["steps"] = steps.clone();
+        }
         let message = match tokens {
             Some(t) => format!("{text} · {t} tokens"),
             None => text,
@@ -153,27 +157,62 @@ async fn call_raw(tool: &str, args: Map<String, Value>, limit: Duration) -> anyh
     Ok(Some(data))
 }
 
+/// Réglages d'une carte Minecraft que son outil accepte ; un champ vide est laissé de côté.
+fn tool_args(tool: &str, config: &impl Fn(&str) -> Option<Value>) -> Option<Map<String, Value>> {
+    let (_, names) = ARGS.iter().find(|(n, _)| *n == tool)?;
+    let filled = |v: &Value| !v.is_null() && v.as_str() != Some("");
+    Some(names.iter().filter_map(|n| config(n).filter(filled).map(|v| (n.to_string(), v))).collect())
+}
+
+/// Mission de la carte Agent : l'objectif, le nombre d'actions et les seuls outils branchés
+/// (`config.tools`, rempli par le plan), avec les réglages de leurs cartes par défaut.
+fn goal_args(card: &CardInstance) -> Result<Map<String, Value>, &'static str> {
+    let text = |key: &str| card.config.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    let goal = text("goal");
+    if goal.is_empty() {
+        return Err("Écrivez l'objectif de l'agent");
+    }
+    let tools: Vec<Value> = card
+        .config
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let name = t["kind"].as_str()?.strip_prefix("mc_")?;
+            let default = |key: &str| school_agent_core::catalog::find(t["kind"].as_str()?)?.config.into_iter().find(|f| f.key == key).map(|f| f.default);
+            let args = tool_args(name, &|key| t["config"].get(key).cloned().or_else(|| default(key)))?;
+            Some(json!({ "name": name, "args": args }))
+        })
+        .collect();
+    if tools.is_empty() {
+        return Err("Branchez au moins une carte Minecraft sur le port Outils de l'agent");
+    }
+    let steps = card.config.get("max_steps").and_then(Value::as_f64).unwrap_or(10.0).clamp(1.0, 50.0) as u64;
+    let mut args = Map::from_iter([("goal".into(), json!(goal)), ("tools".into(), json!(tools)), ("maxSteps".into(), json!(steps))]);
+    if !text("model").is_empty() {
+        args.insert("model".into(), json!(text("model")));
+    }
+    Ok(args)
+}
+
 pub async fn run(_project: Uuid, card: &CardInstance) -> anyhow::Result<CardOutcome> {
     let text = |key: &str| card.config.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let one = |k: &str, v: String| Map::from_iter([(k.to_string(), Value::String(v))]);
     match card.kind.as_str() {
-        "agent_order" | "agent_goal" => {
-            let (key, tool, arg) = if card.kind == "agent_order" { ("order", "send_order", "order") } else { ("goal", "run_goal", "goal") };
-            let order = text(key);
+        "agent_order" => {
+            let order = text("order");
             if order.is_empty() {
                 return Ok(CardOutcome::error("Écrivez ce que l'agent doit faire"));
             }
-            call(tool, one(arg, order), Duration::from_secs(30 * 60)).await
+            call("send_order", Map::from_iter([("order".to_string(), json!(order))]), Duration::from_secs(30 * 60)).await
         }
+        "agent_goal" => match goal_args(card) {
+            Ok(args) => call("run_goal", args, Duration::from_secs(30 * 60)).await,
+            Err(reason) => Ok(CardOutcome::error(reason)),
+        },
         kind => {
             let tool = kind.strip_prefix("mc_").unwrap_or(kind);
-            let names = ARGS.iter().find(|(n, _)| *n == tool).map(|(_, a)| *a).context("carte Minecraft inconnue")?;
-            let mut args = Map::new();
-            for name in names {
-                if let Some(v) = card.config.get(*name).filter(|v| !v.is_null() && v.as_str() != Some("")) {
-                    args.insert((*name).into(), v.clone());
-                }
-            }
+            let args = tool_args(tool, &|key| card.config.get(key).cloned()).context("carte Minecraft inconnue")?;
             let call_args = Map::from_iter([("tool".to_string(), json!(tool)), ("args".to_string(), Value::Object(args))]);
             call("use_tool", call_args, Duration::from_secs(20 * 60)).await
         }
@@ -203,6 +242,24 @@ mod tests {
         assert!(super::super::cards::eval_rule("input.inventory.cobblestone < 3", &out).unwrap(), "absent de l'inventaire : 0");
         assert!(super::super::cards::eval_rule("input.health >= 20", &out).unwrap());
         assert_eq!(output("ok", None), json!({ "ok": true, "text": "ok" }));
+    }
+
+    #[test]
+    fn an_agent_only_gets_the_cards_wired_to_it() {
+        let agent = |config: Value| CardInstance {
+            id: "a".into(), kind: "agent_goal".into(), label: "Agent".into(), x: 0.0, y: 0.0, zone_id: None,
+            config: serde_json::from_value(config).unwrap(),
+        };
+        assert!(goal_args(&agent(json!({ "goal": "Survis" }))).is_err(), "aucun outil branché");
+        assert!(goal_args(&agent(json!({ "goal": " ", "tools": [{ "kind": "mc_eat", "config": {} }] }))).is_err(), "aucun objectif");
+        let args = goal_args(&agent(json!({
+            "goal": "Survis", "max_steps": 400, "model": "",
+            "tools": [{ "kind": "mc_dig_block", "config": { "block": "stone", "count": 5 } }, { "kind": "mc_build_home", "config": {} }],
+        }))).unwrap();
+        assert_eq!(args["tools"][0], json!({ "name": "dig_block", "args": { "block": "stone", "count": 5 } }));
+        assert_eq!(args["tools"][1]["args"]["material"], "oak_planks", "réglage jamais touché : valeur du catalogue");
+        assert_eq!(args["maxSteps"], 50);
+        assert!(!args.contains_key("model"));
     }
 
     #[test]

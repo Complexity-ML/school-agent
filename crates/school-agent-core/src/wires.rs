@@ -14,10 +14,15 @@ pub enum PortType {
     Table,
     /// Un message d'agent (texte + métadonnées).
     Message,
+    /// Une carte prêtée à un agent comme outil : rien ne circule, l'agent décide s'il s'en sert.
+    Tool,
 }
 
+/// Entrée de la carte Agent où se branchent ses outils.
+pub const TOOLS_PORT: &str = "tools";
+
 impl PortType {
-    pub const ALL: [PortType; 4] = [PortType::Event, PortType::File, PortType::Table, PortType::Message];
+    pub const ALL: [PortType; 5] = [PortType::Event, PortType::File, PortType::Table, PortType::Message, PortType::Tool];
 
     /// Couleur du fil, alignée sur les maquettes.
     pub fn color(self) -> &'static str {
@@ -26,6 +31,7 @@ impl PortType {
             PortType::File => "#2457C5",
             PortType::Table => "#0B7A5C",
             PortType::Message => "#6A3FC4",
+            PortType::Tool => "#C2417A",
         }
     }
 
@@ -35,6 +41,7 @@ impl PortType {
             PortType::File => "Fichier",
             PortType::Table => "Table",
             PortType::Message => "Message d'agent",
+            PortType::Tool => "Outil d'agent",
         }
     }
 }

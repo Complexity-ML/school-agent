@@ -33,7 +33,7 @@ export function suggestions(cd: CanvasDoc, card: CardInstance) {
       visit("event", example);
       if (id === card.id) visit("input", example);
     }
-    for (const w of wires.filter(w => w.target === id)) {
+    for (const w of wires.filter(w => w.target === id && w.targetPort !== "tools")) {
       const trace = cd.live.get("wire:" + w.id) as WireLive | undefined;
       const sample = trace?.sample;
       const source = cd.cards.get(w.source);

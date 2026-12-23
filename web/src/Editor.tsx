@@ -53,6 +53,9 @@ const PACKET_MS = 2600;
 
 const nodeTypes = { card: CardNodeView, zone: ZoneNodeView };
 
+/** Entrée de la carte Agent où se branchent ses outils (school_agent_core::wires). */
+const TOOLS_PORT = "tools";
+
 /** Carte d'un type retiré de School Agent : affichée telle quelle pour pouvoir la supprimer. */
 function removedKind(id: string, wires: Wire[]): CardKind {
   const ports = (list: string[]) => [...new Set(list)].map((p) => ({ id: p, label: p, port_type: "event" as const }));
@@ -304,7 +307,7 @@ function Canvas({
         target: w.target,
         targetHandle: w.targetPort,
         selected: selectedEdges.has(w.id),
-        data: { subscription: w.id.startsWith("listen:"), color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), items: packet(w.id)?.items },
+        data: { subscription: w.id.startsWith("listen:"), tool: w.targetPort === TOOLS_PORT, color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), items: packet(w.id)?.items },
       }));
     }
     const zoneOf = new Map(cards.map((c) => [c.id, c.zoneId]));
@@ -330,7 +333,7 @@ function Canvas({
         target: t,
         targetHandle: zt ? "in" : w.targetPort,
         selectable: false,
-        data: { subscription: w.id.startsWith("listen:"), color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), bundle: 1 },
+        data: { subscription: w.id.startsWith("listen:"), tool: w.targetPort === TOOLS_PORT, color: colorOf(portType(w.source, w.sourcePort, "out")), live: !!packet(w.id), bundle: 1 },
       });
     }
     return [...bundles.values()];
@@ -402,7 +405,7 @@ function Canvas({
   const addWire = useCallback(
     (source: string, sourcePort: string, target: string, targetPort: string) => {
       const owner = cd.cards.get(target)?.zoneId;
-      if (owner && cd.zones.get(owner)?.entryCard === target) {
+      if (targetPort !== TOOLS_PORT && owner && cd.zones.get(owner)?.entryCard === target) {
         notify("Cette entrée écoute déjà un événement. Retirez l’abonnement dans la zone.");
         return;
       }

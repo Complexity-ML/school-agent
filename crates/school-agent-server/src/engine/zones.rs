@@ -1,5 +1,5 @@
 //! Les règles de zone sont figées dans le plan au départ d'une exécution.
-use school_agent_core::{catalog, Canvas, CardFamily, Plan, PortType, Wire};
+use school_agent_core::{catalog, wires::TOOLS_PORT, Canvas, CardFamily, Plan, PortType, Wire};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -48,7 +48,7 @@ pub fn build(canvas: &Canvas, trigger: &str, payload: &Value) -> Result<Plan, St
                     .find(|p| p.port_type == PortType::Event)
             })
             .ok_or_else(|| format!("{} : une entrée Événement est requise", zone.label))?;
-        if canvas.wires.iter().any(|w| w.target == entry) {
+        if canvas.wires.iter().any(|w| w.target == entry && w.target_port != TOOLS_PORT) {
             return Err(format!(
                 "{} : l’entrée de zone a déjà un fil. Choisissez une carte libre.",
                 zone.label

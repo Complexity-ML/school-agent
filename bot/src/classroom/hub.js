@@ -14,7 +14,7 @@ const parseJson = (text) => {
     return {};
   }
 };
-const orderOk = (answer) => !/^(Sorry|I'm not connected|I'm already|Stopped)/.test(answer);
+const orderOk = (answer) => !/^(Sorry|I'm not connected|I'm already|Stopped|I stopped)/.test(answer);
 
 export class Hub {
   constructor({ store, gate, env = {}, chat = () => {}, log = () => {} }) {
@@ -83,7 +83,7 @@ export class Hub {
       requester: r?.requester ?? null,
       request: r?.request ?? null,
       step: r?.step ?? 0,
-      maxSteps: r ? (r.mode === "auto" ? this.store.get().maxSteps : 6) : null,
+      maxSteps: r ? (r.maxSteps ?? (r.mode === "auto" ? this.store.get().maxSteps : 6)) : null,
       startedAt: r ? new Date(r.startedAt).toISOString() : null,
       pendingApproval: this.gate.pending?.description ?? null,
       cards: this.cards,
@@ -164,7 +164,8 @@ export class Hub {
 
   // steps: an optional array that receives each tool the agent used ({ name, args, result }).
   // plan: the agent chooses its tools without running them.
-  async runOrder(id, requester, text, { mode = "ask", source = "panel", steps, plan = false } = {}) {
+  // tools, maxSteps, model: the settings of an Agent card (see Agent.handle).
+  async runOrder(id, requester, text, { mode = "ask", source = "panel", steps, plan = false, tools, maxSteps, model } = {}) {
     const autonomous = mode === "auto";
     this.emit({ type: "you", id, who: requester, text: autonomous ? `Goal: ${text}` : text });
     const reply = (message, type = "bot") => {
@@ -200,7 +201,7 @@ export class Hub {
       return reply("I'm already on a goal. Stop it first, or send me a message.", "error");
     }
 
-    const run = { controller: new AbortController(), mode, requester, request: text, step: 0, startedAt: Date.now(), inbox: [] };
+    const run = { controller: new AbortController(), mode, maxSteps, requester, request: text, step: 0, startedAt: Date.now(), inbox: [] };
     this.run = run;
     this.lastTokens = 0;
     this.cards = {};
@@ -225,6 +226,9 @@ export class Hub {
         signal: run.controller.signal,
         inbox: () => run.inbox.splice(0),
         plan,
+        tools,
+        maxSteps,
+        model,
       });
       return reply(answer, autonomous ? "done" : "bot");
     } catch (error) {
@@ -247,7 +251,7 @@ export class Hub {
     if (offline) return { ...offline, steps: [] };
     const steps = [];
     const result = await this.submit(requester, text, { ...options, steps });
-    return { ok: orderOk(result), result, steps, tokens: this.lastTokens ?? 0 };
+    return { ok: orderOk(result), result, steps, tokens: this.lastTokens ?? 0, state: this.state() };
   }
 
   // Runs one tool directly, like a "!tool {json}" command, and waits for it.

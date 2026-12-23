@@ -36,6 +36,7 @@ export const DEFAULT_CONFIG = {
     "eat",
     "build_plan",
     "build_home",
+    "take_shelter",
   ],
   // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
   approval: [],

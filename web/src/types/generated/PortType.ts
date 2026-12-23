@@ -3,4 +3,4 @@
 /**
  * Type de donnée qui circule sur un fil. Chaque type a sa couleur sur le canevas.
  */
-export type PortType = "event" | "file" | "table" | "message";
+export type PortType = "event" | "file" | "table" | "message" | "tool";

@@ -6,6 +6,7 @@ import type { Catalog } from "./api";
 import { FAMILY_COLOR, Icon, operationIcon } from "./icons";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
+import type { PortSpec } from "./types/generated/PortSpec";
 import type { ZoneActivity } from "./zones";
 import type { Zone } from "./types/generated/Zone";
 import type { BoundsLive, CardLive } from "./collab";
@@ -69,13 +70,16 @@ function BoundsView({ card, bounds }: { card: CardInstance; bounds?: BoundsLive 
 export type CardNode = Node<CardNodeData, "card">;
 export type ZoneNode = Node<ZoneNodeData, "zone">;
 
+const isTool = (p: PortSpec) => p.port_type === "tool";
 const colorOf = (ports: Catalog["portTypes"], t: string) => ports.find((p) => p.id === t)?.color ?? "#888";
 
 export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
   const { card, kind, portColor, live, bounds, onDecide } = data;
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
   const fam = op?.color ?? FAMILY_COLOR[kind.family] ?? "#5E6068";
-  const rows = Math.max(kind.inputs.length, kind.outputs.length, 1);
+  const inputs = kind.inputs.filter((p) => !isTool(p));
+  const outputs = kind.outputs.filter((p) => !isTool(p));
+  const rows = Math.max(inputs.length, outputs.length, 1);
   const status = live?.status;
   return (
     <div className={`card ${selected ? "selected" : ""} ${status ? "st-" + status : ""}`} style={{ minHeight: 64 + rows * 4 }}>
@@ -110,28 +114,37 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
           </Button>
         </div>
       )}
-      {kind.inputs.map((p, i) => (
+      {/* Comme dans n8n, les outils se branchent sous l'agent, par le haut des cartes prêtées. */}
+      {kind.inputs.filter(isTool).map((p) => (
+        <Handle key={p.id} id={p.id} type="target" position={Position.Bottom} title={p.label} style={{ borderColor: colorOf(portColor, p.port_type) }} className="port port-in port-tool">
+          <span className="port-label">{p.label}</span>
+        </Handle>
+      ))}
+      {kind.outputs.filter(isTool).map((p) => (
+        <Handle key={p.id} id={p.id} type="source" position={Position.Top} title={p.label} style={{ background: colorOf(portColor, p.port_type) }} className="port port-out port-tool" />
+      ))}
+      {inputs.map((p, i) => (
         <Handle
           key={p.id}
           id={p.id}
           type="target"
           position={Position.Left}
           title={`${p.label} (${p.port_type})`}
-          style={{ top: `${((i + 1) / (kind.inputs.length + 1)) * 100}%`, borderColor: colorOf(portColor, p.port_type) }}
+          style={{ top: `${((i + 1) / (inputs.length + 1)) * 100}%`, borderColor: colorOf(portColor, p.port_type) }}
           className="port port-in"
         />
       ))}
-      {kind.outputs.map((p, i) => (
+      {outputs.map((p, i) => (
         <Handle
           key={p.id}
           id={p.id}
           type="source"
           position={Position.Right}
           title={`${p.label} (${p.port_type})`}
-          style={{ top: `${((i + 1) / (kind.outputs.length + 1)) * 100}%`, background: colorOf(portColor, p.port_type) }}
+          style={{ top: `${((i + 1) / (outputs.length + 1)) * 100}%`, background: colorOf(portColor, p.port_type) }}
           className="port port-out"
         >
-          {kind.outputs.length > 1 && <span className="port-label">{p.label}</span>}
+          {outputs.length > 1 && <span className="port-label">{p.label}</span>}
         </Handle>
       ))}
     </div>

@@ -41,12 +41,18 @@ export class Agent {
   // options: ask(question) for approvals, onStep(event) to show progress,
   // autonomous (goal mode), maxSteps, signal (AbortSignal to stop),
   // inbox() returning messages sent while the agent works ([{ from, text }]),
-  // plan: choose the tools without running them (the student runs the cards later).
-  async handle(requester, text, { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [], plan = false } = {}) {
+  // plan: choose the tools without running them (the student runs the cards later),
+  // tools: the cards wired to an Agent card ([{ name, args }]). The agent can use these only;
+  // args are the card's settings, used for whatever the model leaves out. model: overrides the bot's.
+  async handle(
+    requester,
+    text,
+    { ask = () => {}, onStep = () => {}, autonomous = false, maxSteps, signal, inbox = () => [], plan = false, tools: wired, model: chosen } = {},
+  ) {
     const config = this.getConfig();
     const client = this.getClient ? this.getClient(config?.provider) : this.client;
     if (!client) throw new Error(`The model provider "${config?.provider}" is not configured on the server.`);
-    const model = config?.model ?? this.model;
+    const model = chosen ?? config?.model ?? this.model;
     const limit = maxSteps ?? (autonomous ? (config?.maxSteps ?? 30) : this.maxSteps);
     let system = autonomous ? `${SYSTEM_PROMPT}\n\n${AUTONOMOUS_PROMPT}` : SYSTEM_PROMPT;
     if (plan) system += `\n\n${PLAN_PROMPT}`;
@@ -55,11 +61,16 @@ export class Agent {
       if (config.instructions) system += `\nYour student programmed you with these instructions:\n${config.instructions}`;
       if (config.forbiddenBlocks.length) system += `\nNever break or place these blocks: ${config.forbiddenBlocks.join(", ")}.`;
     }
+    const defaults = wired && new Map(wired.map((t) => [t.name, t.args ?? {}]));
+    if (defaults) {
+      system += `\n\nYour student gave you only these tools, with these default settings (used for any argument you leave out):`;
+      for (const [name, args] of defaults) system += `\n- ${name} ${JSON.stringify(args)}`;
+    }
     const messages = [
       { role: "system", content: system },
       { role: "user", content: autonomous ? `${requester} gives you this goal: ${text}` : `${requester}: ${text}` },
     ];
-    const enabled = config ? TOOL_DEFINITIONS.filter((t) => config.tools.includes(t.function.name)) : TOOL_DEFINITIONS;
+    const enabled = TOOL_DEFINITIONS.filter(({ function: { name } }) => (!config || config.tools.includes(name)) && (!defaults || defaults.has(name)));
     const tools = autonomous ? [...enabled, FINISH_TOOL] : enabled;
     const budget = config?.tokenBudget ?? Infinity;
     let step = 0;
@@ -91,8 +102,9 @@ export class Agent {
         if (call.function.name === FINISH_TOOL.function.name) {
           return parseArgs(call)?.summary || "Goal finished.";
         }
+        if (step > limit) break; // several calls in one answer: the limit still holds
         onStep({ kind: "start", step, name: call.function.name, args: call.function.arguments });
-        const result = await this.run(call, requester, ask, { plan });
+        const result = await this.run(call, requester, ask, { plan, defaults });
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
         onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
@@ -101,12 +113,14 @@ export class Agent {
     return autonomous ? `I stopped after ${limit} steps without finishing the goal.` : "I stopped after too many steps. Can you split the request?";
   }
 
-  async run(call, requester, ask, { plan = false } = {}) {
+  async run(call, requester, ask, { plan = false, defaults } = {}) {
     const name = call.function.name;
     const execute = this.executors[name];
     if (!execute) return `Unknown tool ${name}.`;
-    const args = parseArgs(call);
-    if (!args) return "The arguments were not valid JSON.";
+    if (defaults && !defaults.has(name)) return `The tool ${name} is not one of my cards.`;
+    const given = parseArgs(call);
+    if (!given) return "The arguments were not valid JSON.";
+    const args = { ...defaults?.get(name), ...given };
     const config = this.getConfig();
     if (config && !config.tools.includes(name)) return `The tool ${name} is not one of my cards.`;
     if (config && typeof args.block === "string" && config.forbiddenBlocks.includes(args.block.toLowerCase())) {

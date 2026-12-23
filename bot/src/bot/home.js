@@ -31,9 +31,5 @@ export function homeState(home) {
 export function inHomeShell(home, p) {
   if (!home) return false;
   const { origin, width, depth, height } = home;
-  return (
-    p.x >= origin.x && p.x < origin.x + width &&
-    p.z >= origin.z && p.z < origin.z + depth &&
-    p.y >= origin.y - 1 && p.y <= origin.y + height
-  );
+  return p.x >= origin.x && p.x < origin.x + width && p.z >= origin.z && p.z < origin.z + depth && p.y >= origin.y - 1 && p.y <= origin.y + height;
 }

@@ -136,3 +136,19 @@ test("useTool() returns the bot's state after the tool, for the cards' condition
   assert.equal(ok, true);
   assert.deepEqual(state, { inventory: { oak_log: 3 }, health: 20 });
 });
+
+test("an Agent card's settings reach the agent; running out of actions is not a success", async () => {
+  const hub = new Hub({ store: memoryStore(), gate: new ApprovalGate({ teacher: "Teacher" }) });
+  const agent = controllableAgent();
+  hub.attach(agent, {}, { ping: async () => true, state: () => ({ health: 12 }) });
+  const run = buildMcpServer(hub)._registeredTools.run_goal;
+  const tools = [{ name: "eat", args: {} }];
+  const pending = run.handler({ goal: "survive", tools, maxSteps: 3 });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([agent.seen.options.tools, agent.seen.options.maxSteps, agent.seen.options.autonomous], [tools, 3, true]);
+  assert.equal(hub.status().maxSteps, 3);
+  agent.finish("I stopped after 3 steps without finishing the goal.");
+  const { structuredContent } = await pending;
+  assert.equal(structuredContent.ok, false);
+  assert.equal(structuredContent.state.health, 12);
+});

@@ -106,10 +106,20 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
     "run_goal",
     {
       title: "Run a goal",
-      description: "Run the agent in autonomous mode on a goal and wait until it ends (goal reached, impossible, or stopped). Returns its summary.",
-      inputSchema: { goal: z.string().min(1).max(500) },
+      description:
+        "Run the agent in autonomous mode on a goal and wait until it ends (goal reached, impossible, or stopped). Returns its summary. tools limits the agent to these tools, args being their default arguments.",
+      inputSchema: {
+        goal: z.string().min(1).max(500),
+        tools: z
+          .array(z.object({ name: z.string().max(40), args: z.record(z.string(), z.unknown()).optional() }))
+          .min(1)
+          .max(40)
+          .optional(),
+        maxSteps: z.number().int().min(1).max(50).optional(),
+        model: z.string().max(120).optional(),
+      },
     },
-    async ({ goal }) => outcome(await hub.order(MCP_USER, goal, { mode: "auto", source: "mcp" })),
+    async ({ goal, ...settings }) => outcome(await hub.order(MCP_USER, goal, { mode: "auto", source: "mcp", ...settings })),
   );
 
   server.registerTool(

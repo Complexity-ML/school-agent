@@ -223,3 +223,37 @@ test("one body: acting tools take turns, reading and stopping never wait", async
   executors.dig_block = async () => "dug";
   assert.equal(await call("dig_block"), "dug");
 });
+
+test("an Agent card's agent only has the tools wired to it, with their settings as defaults", async () => {
+  const client = scriptedClient([
+    toolCall("1", "dig_block", { count: 2 }), // no block given: the card's setting is used
+    toolCall("2", "craft_item", { item: "stick" }), // not wired
+    toolCall("3", "finish", { summary: "Done." }),
+  ]);
+  const offered = [];
+  const create = client.chat.completions.create;
+  client.chat.completions.create = (request) => (offered.push({ model: request.model, tools: request.tools.map((t) => t.function.name) }), create(request));
+  const dug = [];
+  const results = [];
+  const agent = new Agent({
+    client,
+    model: "m",
+    getConfig: () => normalize({ tools: ALL_TOOLS }),
+    executors: { dig_block: (args) => (dug.push(args), "ok"), craft_item: () => assert.fail("not wired") },
+  });
+  const tools = [{ name: "dig_block", args: { block: "oak_log", count: 5 } }];
+  await agent.handle("Alice", "wood", { autonomous: true, tools, model: "chosen", onStep: (e) => e.kind === "tool" && results.push(e.result) });
+  assert.deepEqual(offered[0], { model: "chosen", tools: ["dig_block", "finish"] });
+  assert.deepEqual(dug, [{ block: "oak_log", count: 2 }]);
+  assert.match(results[1], /craft_item is not one of my cards/);
+  assert.match(client.calls[0][0].content, /oak_log/);
+});
+
+test("the action limit holds even when the model asks for several actions at once", async () => {
+  const many = toolCall("1", "look_around", {});
+  many.tool_calls = [1, 2, 3, 4].map((i) => ({ ...many.tool_calls[0], id: String(i) }));
+  let looks = 0;
+  const agent = new Agent({ client: scriptedClient([many]), model: "m", executors: { look_around: () => `look ${++looks}` } });
+  assert.match(await agent.handle("Alice", "look", { autonomous: true, maxSteps: 2 }), /stopped after 2 steps/);
+  assert.equal(looks, 2);
+});

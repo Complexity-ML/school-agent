@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use crate::cost::CostModel;
-use crate::wires::PortType;
+use crate::wires::{PortType, TOOLS_PORT};
 
 /// Famille de carte (couleur de l'icône, rangement dans la palette).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -165,7 +165,7 @@ pub fn catalog() -> Vec<CardKind> {
     use PortType::*;
     let free = CostModel::default();
     let inbound = || field("receive", "Accepter les événements externes", ConfigFieldKind::Bool, json!(false));
-    vec![
+    let mut cards = vec![
         card("manual", Trigger, "Départ manuel", "Démarre avec les données JSON saisies dans le canevas.", "play",
              vec![],vec![port("out","Événement",Event)],vec![],free,false),
         card("webhook", Trigger, "Appel entrant", "Démarre quand un autre logiciel envoie des données à l'adresse secrète de la carte.", "trigger",
@@ -250,9 +250,13 @@ pub fn catalog() -> Vec<CardKind> {
         card("agent_order", Agent, "Ordre à l'agent", "L'agent du bot (modèle sur Nebius Token Factory) reçoit un ordre en langage courant et choisit lui-même ses outils.", "agent",
              vec![port("in", "Départ", Event)], vec![port("out", "Réponse", Event)],
              vec![field("order", "Ordre", ConfigFieldKind::LongText, json!("Coupe 3 bûches de chêne."))], free, false),
-        card("agent_goal", Agent, "Mission autonome", "L'agent du bot enchaîne ses outils seul jusqu'à atteindre l'objectif ou s'arrêter.", "agent",
-             vec![port("in", "Départ", Event)], vec![port("out", "Bilan", Event)],
-             vec![field("goal", "Objectif", ConfigFieldKind::LongText, json!("Fabrique une pioche en bois."))], free, false),
+        card("agent_goal", Agent, "Agent", "Un modèle sur Nebius Token Factory reçoit un objectif et choisit lui-même, à chaque étape, parmi les cartes Minecraft branchées sur son port Outils. Les réglages de ces cartes lui servent de valeurs par défaut.", "agent",
+             vec![port("in", "Départ", Event), port(TOOLS_PORT, "Outils", Tool)], vec![port("out", "Bilan", Event)],
+             vec![
+                 field("goal", "Objectif", ConfigFieldKind::LongText, json!("Fabrique une pioche en bois.")),
+                 field("max_steps", "Nombre d'actions maximum", ConfigFieldKind::Number, json!(10)),
+                 field("model", "Modèle Nebius (vide : celui du bot)", ConfigFieldKind::Text, json!("")),
+             ], free, false),
         card("source_event",Trigger,"Événement associé","Reçoit un événement transmis au point de réception de la carte. Aucun abonnement externe automatique.","trigger",vec![],vec![port("out","Événement",Event)],vec![inbound()],free,false),
         card("source_resource",Data,"Projection de champs","Extrait des données reçues les champs décrits par la source. Aucune lecture de lignes distantes.","data",vec![port("in","Objet ou liste",Event)],vec![port("out","Lignes",Table)],vec![],free,false),
         card("source_action",Compute,"Lecture du service","Appelle une opération de lecture du service avec les champs reçus.","api",vec![port("in","Paramètres",Event)],vec![port("out","Résultat",Event)],vec![],free,false),
@@ -299,7 +303,12 @@ pub fn catalog() -> Vec<CardKind> {
                 field("max_error_pct", "Taux d'erreur maximal (%)", ConfigFieldKind::Number, json!(0)),
             ],
             free, false),
-    ]
+    ];
+    // Toute carte Minecraft peut servir d'outil à un agent (port en plus de sa sortie normale).
+    for c in cards.iter_mut().filter(|c| c.family == Minecraft) {
+        c.outputs.push(port("tool", "Outil pour un agent", Tool));
+    }
+    cards
 }
 
 pub fn find(id: &str) -> Option<CardKind> {
