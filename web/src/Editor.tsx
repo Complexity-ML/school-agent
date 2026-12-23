@@ -31,7 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { api, euro, type Palette, type SourceCard, type Catalog, type Project } from "./api";
+import { api, type Palette, type SourceCard, type Catalog, type Project } from "./api";
 import { CanvasDoc, newId, useConnected, usePeers, useYMap, useYRecord, type BoundsLive, type CardLive, type RunEntry, type WireLive } from "./collab";
 import { payloadOf } from "./bindings";
 import { TypedEdgeView, type TypedEdge } from "./edges";
@@ -41,7 +41,6 @@ import { CardNodeView, ZoneNodeView, type CardNode, type ZoneNode } from "./node
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
 import type { Wire } from "./types/generated/Wire";
-import type { CostEstimate } from "./types/generated/CostEstimate";
 import type { WireCheck } from "./types/generated/WireCheck";
 import { groupColumns, subscriptions, zoneActivity } from "./zones";
 import type { Zone } from "./types/generated/Zone";
@@ -154,8 +153,6 @@ function Canvas({
   const { zoom } = useViewport();
   const level: "zones" | "cards" = zoom < ZONES_LEVEL_ZOOM ? "zones" : "cards";
 
-  const [runs, setRuns] = useState(10_000);
-  const [cost, setCost] = useState<CostEstimate | null>(null);
   const { resolvedTheme } = useTheme();
   const dark = resolvedTheme === "dark";
 
@@ -233,13 +230,6 @@ function Canvas({
   );
   const colorOf = useCallback((t?: string) => catalog.portTypes.find((p) => p.id === t)?.color ?? "#999", [catalog]);
 
-  // ---- Coûts : calculés par le serveur Rust (source de vérité), rafraîchis après chaque modification.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      api.cost(project.id, runs).then(setCost).catch(() => {});
-    }, 700);
-    return () => clearTimeout(t);
-  }, [cards, runs, project.id]);
 
   const onZoneResize = useCallback(
     (id: string, r: { x: number; y: number; width: number; height: number }) =>
@@ -267,7 +257,6 @@ function Canvas({
         data: {
           zone: z,
           summary: level === "zones",
-          cost: cost?.perZone[z.id],
           activity: activity.get(z.id)!,
           onStop: readonly ? undefined : stop,
           onResize: onZoneResize,
@@ -284,7 +273,6 @@ function Canvas({
             data: {
               card: c,
               kind,
-              cost: cost?.perCard[c.id],
               portColor: catalog.portTypes,
               live: (live[`card:${c.id}`] ?? undefined) as CardLive | undefined,
               bounds: (live[`bounds:${c.id}`] ?? undefined) as BoundsLive | undefined,
@@ -295,7 +283,7 @@ function Canvas({
       });
       return [...zoneNodes, ...cardNodes].map(keep);
     });
-  }, [cd, cards, zones, level, cost, activity, kindOf, catalog, onZoneResize, live, decide, stop, readonly]);
+  }, [cd, cards, zones, level, activity, kindOf, catalog, onZoneResize, live, decide, stop, readonly]);
 
   // ---- Fils : au niveau Zones, les fils entre zones se fondent en un faisceau.
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
@@ -588,23 +576,6 @@ function Canvas({
             </Tooltip>
           ))}
         </div>
-        <Separator orientation="vertical" className="hidden h-6 xl:block" />
-        <div className="hidden items-center gap-2 xl:flex" title="Volume d'exécutions utilisé pour l'estimation">
-          <Input
-            type="number"
-            min={0}
-            step={1000}
-            value={runs}
-            onChange={(e) => setRuns(Math.max(0, Number(e.target.value)))}
-            className="h-8 w-24"
-            aria-label="Exécutions par mois"
-          />
-          <span className="text-xs whitespace-nowrap text-muted-foreground">exéc./mois</span>
-        </div>
-        <div className="flex flex-col leading-tight">
-          <span className="text-[11px] text-muted-foreground">Coût estimé</span>
-          <span className="font-mono text-sm font-semibold text-amber-700 dark:text-amber-400">≈ {cost ? euro(cost.totalMonthlyEur) : "…"}/mois</span>
-        </div>
         {!readonly && (
           <>
             <Separator orientation="vertical" className="h-6" />
@@ -628,9 +599,6 @@ function Canvas({
               title={engineReady === false ? "Le moteur d'exécution (Temporal) n'est pas connecté" : "Exécuter le flux depuis le déclencheur"}
             >
               <PlayIcon /> Exécuter
-            </Button>
-            <Button variant="outline" disabled title="Plan de déploiement OpenTofu : semaines 9 à 12">
-              Déployer
             </Button>
           </>
         )}
@@ -795,7 +763,6 @@ function Canvas({
             cd={cd}
             card={selectedCard}
             catalog={catalog}
-            cost={cost?.perCard[selectedCard.id]}
             projectId={project.id}
             live={live[`card:${selectedCard.id}`] as CardLive | undefined}
             bounds={live[`bounds:${selectedCard.id}`] as BoundsLive | undefined}
@@ -805,7 +772,7 @@ function Canvas({
           />
         )}
         {!readonly && selectedZone && (
-          <ZoneInspector cd={cd} zone={selectedZone} cost={cost?.perZone[selectedZone.id]} activity={activity.get(selectedZone.id)!} catalog={catalog} onRun={run} onStop={stop} />
+          <ZoneInspector cd={cd} zone={selectedZone} activity={activity.get(selectedZone.id)!} catalog={catalog} onRun={run} onStop={stop} />
         )}
       </div>
     </div>

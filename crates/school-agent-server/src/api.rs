@@ -32,7 +32,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/projects/{id}/reviews",get(crate::quality::reviews))
         .route("/api/projects/{id}/reviews/{review}",axum::routing::post(crate::quality::human))
         .route("/api/projects/{id}/canvas", get(canvas))
-        .route("/api/projects/{id}/cost", get(cost))
         .route("/ws/{id}", get(ws))
 }
 
@@ -151,18 +150,6 @@ async fn canvas(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Js
     require_project(&s, id).await?;
     let room = s.rooms.get(id).await?;
     Ok(Json(room.with_doc(snapshot::canvas)))
-}
-
-#[derive(Deserialize)]
-struct CostQuery {
-    runs: Option<f64>,
-}
-
-async fn cost(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CostQuery>) -> ApiResult<Json<school_agent_core::CostEstimate>> {
-    require_project(&s, id).await?;
-    let room = s.rooms.get(id).await?;
-    let canvas = room.with_doc(snapshot::canvas);
-    Ok(Json(school_agent_core::estimate(&canvas, q.runs.unwrap_or(10_000.0))))
 }
 
 async fn ws(headers: axum::http::HeaderMap, State(s): State<AppState>, Path(id): Path<Uuid>, upgrade: WebSocketUpgrade) -> ApiResult<Response> {

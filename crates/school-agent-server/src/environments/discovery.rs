@@ -398,9 +398,6 @@ pub async fn fetch_full(source: &Source) -> Result<(Value, String, Option<Auth>)
         let provider = reqwest::Url::parse(&source.url)?.host_str().unwrap_or_default().to_string();
         return Ok((checked(super::apps::operations(&provider).as_array().cloned().unwrap_or_default())?, String::new(), None));
     }
-    if source.kind == "cloud" {
-        return Ok((checked(super::infra::discover(&source.id, &source.url, &source.token).await?)?, String::new(), None));
-    }
     let url = check_url(&source.url)?;
     if source.kind == "mcp" {
         return Ok((mcp(source, client()?).await?, source.url.clone(), None));

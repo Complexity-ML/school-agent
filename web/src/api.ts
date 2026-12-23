@@ -1,6 +1,5 @@
 import type { CardKind } from "./types/generated/CardKind";
 import type { CardFamily } from "./types/generated/CardFamily";
-import type { CostEstimate } from "./types/generated/CostEstimate";
 import type { PortType } from "./types/generated/PortType";
 
 export type Catalog = {
@@ -116,7 +115,6 @@ export const api = {
   decideProposal: (id: string, proposal: string, approved: boolean) =>
     send<{ status: string; runId?: string }>(`/api/projects/${id}/proposals/${proposal}/decision`, "POST", { approved }),
   resetBounds: (id: string, card: string) => send<void>(`/api/projects/${id}/bounds/${card}/reset`, "POST"),
-  cost: (id: string, runs: number) => fetch(`/api/projects/${id}/cost?runs=${runs}`).then((r) => json<CostEstimate>(r)),
 };
 
 export const wsBase = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;

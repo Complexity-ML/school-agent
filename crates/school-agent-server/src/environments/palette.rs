@@ -129,9 +129,7 @@ pub async fn execute(
         "source_action" | "source_write" => {
             let src = source.context("Service absent")?;
             let op = item["id"].as_str().context("Opération absente")?;
-            let data = if src.kind == "cloud" {
-                super::infra::call(db, &src.id, &src.url, &src.token, op, extract(&input)?).await
-            } else if src.kind == "app" {
+            let data = if src.kind == "app" {
                 tokio::time::timeout(
                     std::time::Duration::from_secs(25),
                     super::apps::call(db, &src.id, &src.url, &src.token, op, extract(&input)?),

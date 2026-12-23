@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { api, euro, type Palette, type Review, type Catalog } from "./api";
+import { api, type Palette, type Review, type Catalog } from "./api";
 import type { BoundsLive, CanvasDoc, CardLive, RunEntry } from "./collab";
 import { suggestions } from "./bindings";
 import { STATUS_LABEL } from "./nodes";
@@ -92,10 +92,7 @@ function ConfigInput({ field, value, onChange }: { field: ConfigField; value: un
           onChange={onChange}
           options={k.options.map((o) => ({
             value: o.value,
-            label:
-              o.label +
-              (o.monthly_eur ? ` · ${euro(o.monthly_eur)}/mois` : "") +
-              (o.per_1k_runs_eur ? ` · ${euro(o.per_1k_runs_eur)} / 1 000 exéc.` : ""),
+            label: o.label,
           }))}
         />
       );
@@ -221,7 +218,6 @@ export function CardInspector({
   cd,
   card,
   catalog,
-  cost,
   projectId,
   live,
   bounds,
@@ -233,7 +229,6 @@ export function CardInspector({
   palette?:Palette;
   card: CardInstance;
   catalog: Catalog;
-  cost?: number;
   projectId: string;
   live?: CardLive;
   bounds?: BoundsLive;
@@ -272,9 +267,6 @@ export function CardInspector({
         <Note>{source?.name} · {capability.mode} {capability.fields?.join(", ")}</Note> :
         <Note warn>Source ou opération indisponible. Vérifiez les associations du projet.</Note>)}
       {card.kind==="bounds" && <BatchReviews project={projectId} card={card.id}/>}
-
-      <Heading>Coût estimé</Heading>
-      <div className="font-mono text-base font-bold text-amber-700 dark:text-amber-400">{cost === undefined ? "…" : `≈ ${euro(cost)}/mois`}</div>
 
       <Heading>Entrées et sorties</Heading>
       <ul className="grid gap-1.5">
@@ -427,7 +419,6 @@ export function CardInspector({
 export function ZoneInspector({
   cd,
   zone,
-  cost,
   activity,
   catalog,
   onRun,
@@ -435,7 +426,6 @@ export function ZoneInspector({
 }: {
   cd: CanvasDoc;
   zone: Zone;
-  cost?: number;
   activity: ZoneActivity;
   catalog: Catalog;
   onRun: (id: string) => void;
@@ -449,7 +439,6 @@ export function ZoneInspector({
   const starts = triggers.filter((c) => c.zoneId === zone.id);
   const wired = new Set([...cd.wires.values()].map((w) => w.target));
   const entries = members.filter((c) => !wired.has(c.id) && kind(c)?.inputs.some((p) => p.port_type === "event"));
-  const over = !!zone.monthlyAlert && (cost ?? 0) >= zone.monthlyAlert;
   return (
     <Panel>
       <div className="flex items-center justify-between gap-2">
@@ -463,7 +452,7 @@ export function ZoneInspector({
         onChange={(e) => patch({ label: e.target.value })}
       />
       <p className="text-xs text-muted-foreground">
-        {count} carte{count > 1 ? "s" : ""} · {cost === undefined ? "…" : `≈ ${euro(cost)}/mois`}
+        {count} carte{count > 1 ? "s" : ""}
       </p>
       <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
         <div className="grid gap-0.5">
@@ -523,20 +512,6 @@ export function ZoneInspector({
           </UiField>
         </>
       )}
-      <Heading>Suivi des coûts</Heading>
-      <UiField className="gap-1.5">
-        <FieldLabel htmlFor={`alert-${zone.id}`}>Alerte mensuelle estimée (€)</FieldLabel>
-        <Input
-          id={`alert-${zone.id}`}
-          type="number"
-          step="any"
-          min="0"
-          placeholder="Sans alerte"
-          value={zone.monthlyAlert ?? ""}
-          onChange={(e) => patch({ monthlyAlert: e.target.value ? Math.max(0, Number(e.target.value)) : undefined })}
-        />
-      </UiField>
-      {over && <Note warn>Seuil estimatif atteint. L’alerte ne bloque pas les flux.</Note>}
       <Heading>Couleur</Heading>
       <div className="flex gap-2">
         {ZONE_COLORS.map((c) => (

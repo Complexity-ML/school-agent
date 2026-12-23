@@ -24,7 +24,7 @@ type Source = {
   syncedAt:string|null; revision:number; error:string|null; projects:string[];
 };
 type Item = { id:string; name:string; kind:string; description?:string; state?:string; fields?:string[]; related?:string[]; access?:string };
-const names = new Map(Object.entries({postgres:"PostgreSQL",mysql:"MySQL / MariaDB",smtp:"Envoi d’emails",cloud:"Infra cloud",app:"Application connectée",s3:"Stockage de fichiers",resource:"Données",action:"Opération",event:"Événement",prompt:"Consigne",openapi:"API",mcp:"Serveur MCP",manifest:"Description",push:"Connecteur local"}));
+const names = new Map(Object.entries({postgres:"PostgreSQL",mysql:"MySQL / MariaDB",smtp:"Envoi d’emails",app:"Application connectée",s3:"Stockage de fichiers",resource:"Données",action:"Opération",event:"Événement",prompt:"Consigne",openapi:"API",mcp:"Serveur MCP",manifest:"Description",push:"Connecteur local"}));
 const label = (key:string)=>names.get(key) ?? key;
 function localFields(fileName:string,text:string){
   let fields:string[];
@@ -143,7 +143,7 @@ const AUTH_HELP:Record<string,string>={
 const RETURN=new URLSearchParams(location.search);
 
 type App={id:string;label:string;ready:boolean;callback:string};
-/** Ce que l’utilisateur a choisi : un type de service (et un fournisseur cloud). */
+/** Ce que l’utilisateur a choisi : un type de service. */
 export type Pick={kind:string;provider?:string;title:string};
 type Tile={id:string;title:string;text:string;pick?:Pick;app?:string};
 const GROUPS:{title:string;tiles:Tile[]}[]=[
@@ -155,11 +155,6 @@ const GROUPS:{title:string;tiles:Tile[]}[]=[
   {title:"Emails et fichiers",tiles:[
     {id:"smtp",title:"Envoi d’emails",text:"Le serveur d’envoi de votre messagerie",pick:{kind:"smtp",title:"Envoi d’emails"}},
     {id:"s3",title:"Stockage de fichiers",text:"Compatible S3 : OVHcloud, Scaleway, AWS…",pick:{kind:"s3",title:"Stockage de fichiers"}},
-  ]},
-  {title:"Infra cloud",tiles:[
-    {id:"ovh",title:"OVHcloud",text:"Créer et supprimer des ressources, après validation",pick:{kind:"cloud",provider:"ovh",title:"OVHcloud"}},
-    {id:"aws",title:"AWS",text:"Créer et supprimer des ressources, après validation",pick:{kind:"cloud",provider:"aws",title:"AWS"}},
-    {id:"scaleway",title:"Scaleway",text:"Créer et supprimer des ressources, après validation",pick:{kind:"cloud",provider:"scaleway",title:"Scaleway"}},
   ]},
   {title:"Applications en un clic",tiles:[
     {id:"slack",title:"Slack",text:"Envoyer et lire des messages",app:"slack"},
@@ -204,66 +199,6 @@ function ServiceTiles({onPick}:{onPick:(p:Pick)=>void}) {
   </div>;
 }
 
-/** Infra cloud : clés de chaque fournisseur et exemple de départ (modifiable). */
-const CLOUDS:Record<string,{label:string;region:string;regionHelp:string;keys:[string,string][];help:string;example:string}>={
-  ovh:{label:"OVHcloud",region:"ovh-eu",regionHelp:"ovh-eu pour l’Europe.",
-    keys:[["application_key","Clé d’application"],["application_secret","Secret d’application"],["consumer_key","Clé client"]],
-    help:"Créez les trois clés sur www.ovh.com/auth/api/createToken avec les droits GET, POST, PUT et DELETE sur /cloud/*.",
-    example:`variable "projet" {
-  type        = string
-  description = "Identifiant du projet Public Cloud"
-}
-variable "nom" {
-  type = string
-}
-resource "ovh_cloud_project_storage" "fichiers" {
-  service_name = var.projet
-  region_name  = "GRA"
-  name         = var.nom
-}`},
-  aws:{label:"AWS",region:"eu-west-3",regionHelp:"eu-west-3 pour Paris.",
-    keys:[["access_key","Clé d’accès"],["secret_key","Clé secrète"]],
-    help:"Créez une clé d’accès dans la console AWS (IAM, utilisateur dédié à School Agent).",
-    example:`variable "nom" {
-  type = string
-}
-resource "aws_s3_bucket" "fichiers" {
-  bucket = var.nom
-}`},
-  scaleway:{label:"Scaleway",region:"fr-par",regionHelp:"fr-par pour Paris.",
-    keys:[["access_key","Clé d’accès"],["secret_key","Clé secrète"],["project_id","Identifiant du projet"]],
-    help:"Créez une clé d’API dans la console Scaleway (Identity and Access Management).",
-    example:`variable "nom" {
-  type = string
-}
-resource "scaleway_object_bucket" "fichiers" {
-  name = var.nom
-}`},
-};
-
-/** Code de l’infra d’un service cloud : ce que le service doit créer. */
-function InfraCode({id,saved}:{id:string;saved:()=>void}) {
-  const [code,setCode]=useState<string>();
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
-  useEffect(()=>{request<{code:string}>("services/"+id+"/infra").then(d=>setCode(d.code)).catch(e=>setError(String(e)));},[id]);
-  async function save(){
-    setBusy(true);setError("");
-    try{await request("services/"+id+"/infra","PUT",{code});toast.success("Infra enregistrée · cartes mises à jour");saved();}
-    catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally{setBusy(false);}
-  }
-  return <Collapsible className="rounded-lg border p-3">
-    <CollapsibleTrigger className="text-sm font-medium">Infra souhaitée (code OpenTofu)</CollapsibleTrigger>
-    <CollapsibleContent className="grid gap-2 pt-3">
-      {code===undefined ? <Skeleton className="h-40"/> : <Textarea aria-label="Infra souhaitée" className="min-h-56 font-mono text-xs" value={code} onChange={e=>setCode(e.target.value)} spellCheck={false}/>}
-      <p className="text-xs text-muted-foreground">Rien ne change dans le cloud en enregistrant. Utilisez la carte « Prévoir les changements d’infra », puis « Appliquer » après validation.</p>
-      {error && <FieldError>{error}</FieldError>}
-      <div><Button size="sm" disabled={busy||code===undefined} onClick={save}>{busy?"Vérification…":"Enregistrer"}</Button></div>
-    </CollapsibleContent>
-  </Collapsible>;
-}
-
 function ConnectForm({pick,close,saved}:{pick:Pick;close:()=>void;saved:(id:string)=>void}) {
   const kind=pick.kind;
   const [name,setName]=useState("");
@@ -278,13 +213,9 @@ function ConnectForm({pick,close,saved}:{pick:Pick;close:()=>void;saved:(id:stri
   const isDb=kind==="postgres"||kind==="mysql";
   const [mail,setMail]=useState({host:"",port:"",user:"",from:"",tls:"starttls"});
   const [store,setStore]=useState({endpoint:"",bucket:"",region:"",key:""});
-  const provider=pick.provider??"ovh";
-  const [cloud,setCloud]=useState({provider,region:"",code:CLOUDS[provider].example,keys:{} as Record<string,string>});
-  const cloudInfo=CLOUDS[cloud.provider];
   const ready=name.trim()&&(
     kind==="smtp"?mail.host.trim()&&mail.from.trim():
     kind==="s3"?store.endpoint.trim()&&store.bucket.trim()&&store.key.trim()&&token:
-    kind==="cloud"?cloudInfo.keys.every(([k])=>cloud.keys[k]?.trim()):
     isDb?db.host.trim()&&db.database.trim()&&db.user.trim():
     url.trim()&&(!["header","query"].includes(authMode)||authName.trim())&&(authMode!=="basic"||login.trim()));
   async function save(){
@@ -294,7 +225,6 @@ function ConnectForm({pick,close,saved}:{pick:Pick;close:()=>void;saved:(id:stri
       const auth={mode:authMode==="none"?"":authMode,name:authName.trim()};
       const body=kind==="smtp"?{name,kind,token,host:mail.host,port:mail.port?Number(mail.port):undefined,user:mail.user,from:mail.from,tls:mail.tls}:
         kind==="s3"?{name,kind,token,endpoint:store.endpoint,bucket:store.bucket,region:store.region,user:store.key}:
-        kind==="cloud"?{name,kind,provider:cloud.provider,region:cloud.region.trim()||cloudInfo.region,keys:cloud.keys,code:cloud.code}:
         isDb?{name,kind,token,host:db.host,port:db.port?Number(db.port):undefined,database:db.database,user:db.user}:{name,kind,url,token:secret,auth};
       const data=await request<{id:string;total:number;auth?:{mode:string;name:string}}>("services","POST",body);
       toast.success(`« ${name} » connecté · ${data.total} opération${data.total>1?"s":""} trouvée${data.total>1?"s":""}`+(authMode==="auto"&&data.auth?.mode?` · identification : ${AUTH_LABEL[data.auth.mode]??data.auth.mode}`:""));
@@ -347,24 +277,6 @@ function ConnectForm({pick,close,saved}:{pick:Pick;close:()=>void;saved:(id:stri
             <FieldLabel htmlFor="svc-smtp-pass">Mot de passe</FieldLabel>
             <Input id="svc-smtp-pass" type="password" autoComplete="new-password" value={token} onChange={e=>setToken(e.target.value)} />
             <FieldDescription>Chiffré sur le serveur. Donne la carte « Envoyer un email », qui attend une validation avant chaque envoi.</FieldDescription>
-          </Field>
-          </> : kind==="cloud" ? <>
-          <div className="grid gap-3">
-            <Field>
-              <FieldLabel htmlFor="svc-cloud-region">Région</FieldLabel>
-              <Input id="svc-cloud-region" value={cloud.region} onChange={e=>setCloud({...cloud,region:e.target.value})} placeholder={cloudInfo.region} />
-              <FieldDescription>{cloudInfo.regionHelp}</FieldDescription>
-            </Field>
-          </div>
-          {cloudInfo.keys.map(([k,l],i)=><Field key={cloud.provider+k}>
-            <FieldLabel htmlFor={"svc-cloud-"+k}>{l}</FieldLabel>
-            <Input id={"svc-cloud-"+k} type={k.includes("secret")?"password":"text"} autoComplete="off" value={cloud.keys[k]??""} onChange={e=>setCloud({...cloud,keys:{...cloud.keys,[k]:e.target.value}})} required />
-            {i===cloudInfo.keys.length-1 && <FieldDescription>{cloudInfo.help} Chiffrées sur le serveur.</FieldDescription>}
-          </Field>)}
-          <Field>
-            <FieldLabel htmlFor="svc-cloud-code">Infra souhaitée</FieldLabel>
-            <Textarea id="svc-cloud-code" className="min-h-56 font-mono text-xs" spellCheck={false} value={cloud.code} onChange={e=>setCloud({...cloud,code:e.target.value})} />
-            <FieldDescription>Ce que ce service doit créer, en code OpenTofu (l’exemple crée un compartiment de fichiers). Chaque « variable » devient un champ de la carte « Prévoir les changements d’infra ». Rien n’est créé tant que vous n’avez pas validé « Appliquer les changements prévus ».</FieldDescription>
           </Field>
           </> : kind==="s3" ? <>
           <Field>
@@ -524,7 +436,7 @@ export function Services({user,projectId,onLogout}:{user:User;projectId?:string;
     {projectId && <Button variant="ghost" asChild><a href={"#/p/"+projectId}><ArrowLeftIcon/>{project?.name??"Retour au projet"}</a></Button>}
     {!!sources?.length && <Button onClick={openConnect}><PlusIcon/> Connecter un service</Button>}
   </>}>
-    <p className="max-w-2xl text-sm text-muted-foreground">Les services sont ce que vos projets utilisent : une base de données (PostgreSQL, MySQL, MariaDB), un envoi d’emails, un stockage de fichiers, une infra cloud (OVHcloud, AWS, Scaleway), une application en ligne (boutique, CRM…) ou un serveur MCP. Ajoutez-en un, cochez les projets qui l’utilisent, puis glissez ses cartes dans le projet. Pour qu’un assistant (Claude, ChatGPT) pilote School Agent, voyez <a className="underline" href="#/connectors">Connecteurs</a>.</p>
+    <p className="max-w-2xl text-sm text-muted-foreground">Les services sont ce que vos projets utilisent : une base de données (PostgreSQL, MySQL, MariaDB), un envoi d’emails, un stockage de fichiers, une application en ligne (boutique, CRM…) ou un serveur MCP. Ajoutez-en un, cochez les projets qui l’utilisent, puis glissez ses cartes dans le projet. Pour qu’un assistant (Claude, ChatGPT) pilote School Agent, voyez <a className="underline" href="#/connectors">Connecteurs</a>.</p>
     {error && <Alert variant="destructive"><AlertDescription className="flex items-center gap-3">{error}<Button size="sm" variant="outline" onClick={reload}>Réessayer</Button></AlertDescription></Alert>}
     <div className={cn("grid items-start gap-6",!!sources?.length && "lg:grid-cols-[260px_minmax(0,1fr)]")}>
       {!!sources?.length && <Card className="gap-2 py-3">
@@ -562,7 +474,6 @@ export function Services({user,projectId,onLogout}:{user:User;projectId?:string;
           </CardHeader>
           <CardContent className="grid gap-4">
             {current.error && <Alert><AlertDescription>{current.error} Les données affichées peuvent être anciennes.</AlertDescription></Alert>}
-            {current.kind==="cloud" && current.owned && <InfraCode id={current.id} saved={reload}/>}
             <Collapsible defaultOpen={!!projectId||!current.projects.length} className="rounded-lg border p-3">
               <CollapsibleTrigger className="text-sm font-medium">Projets qui utilisent ce service · {current.projects.length}</CollapsibleTrigger>
               <CollapsibleContent className="grid gap-2 pt-3">

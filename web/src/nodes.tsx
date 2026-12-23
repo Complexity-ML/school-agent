@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
 import { SquareIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { euro, type Catalog } from "./api";
+import type { Catalog } from "./api";
 import { FAMILY_COLOR, Icon, operationIcon } from "./icons";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { CardKind } from "./types/generated/CardKind";
@@ -13,7 +13,6 @@ import type { BoundsLive, CardLive } from "./collab";
 export type CardNodeData = {
   card: CardInstance;
   kind: CardKind;
-  cost?: number;
   portColor: Catalog["portTypes"];
   live?: CardLive;
   bounds?: BoundsLive;
@@ -22,7 +21,6 @@ export type CardNodeData = {
 export type ZoneNodeData = {
   zone: Zone;
   summary: boolean;
-  cost?: number;
   activity: ZoneActivity;
   onStop?: (zoneId: string) => void;
   onResize: (id: string, r: { x: number; y: number; width: number; height: number }) => void;
@@ -74,7 +72,7 @@ export type ZoneNode = Node<ZoneNodeData, "zone">;
 const colorOf = (ports: Catalog["portTypes"], t: string) => ports.find((p) => p.id === t)?.color ?? "#888";
 
 export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
-  const { card, kind, cost, portColor, live, bounds, onDecide } = data;
+  const { card, kind, portColor, live, bounds, onDecide } = data;
   const op = card.kind.startsWith("source_") && typeof card.config.capabilityId === "string" ? operationIcon(card.config.capabilityId, card.kind === "source_write" ? "write" : "read") : undefined;
   const fam = op?.color ?? FAMILY_COLOR[kind.family] ?? "#5E6068";
   const rows = Math.max(kind.inputs.length, kind.outputs.length, 1);
@@ -96,7 +94,6 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
         )}
       </div>
       {kind.beta && <span className="beta-tag corner">bêta</span>}
-      {cost !== undefined && <div className="card-cost">≈ {euro(cost)}/mois</div>}
       {kind.id === "bounds" && <BoundsView card={card} bounds={bounds} />}
       {live && (
         <div className={`card-status ${status}`} title={live.message}>
@@ -142,10 +139,9 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
 });
 
 export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) => {
-  const { zone, summary, cost, activity, onStop, onResize } = data;
+  const { zone, summary, activity, onStop, onResize } = data;
   const { running, state, errors, waiting, members } = activity;
   const count = members.length;
-  const over = !!zone.monthlyAlert && (cost ?? 0) >= zone.monthlyAlert;
   return (
     <div className={`zone ${zone.paused ? "paused" : ""} ${summary ? "summary" : ""} ${selected ? "selected" : ""}`} style={{ "--zone": zone.color } as React.CSSProperties}>
       {!summary && (
@@ -159,7 +155,7 @@ export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) =
       )}
       <div className="zone-head">
         <span className="zone-label">{zone.label}</span>
-        {!summary && <span className={`zone-state ${errors || over ? "alert" : waiting ? "waiting" : ""}`}>{over ? "Seuil atteint" : state}</span>}
+        {!summary && <span className={`zone-state ${errors ? "alert" : waiting ? "waiting" : ""}`}>{state}</span>}
         <span className="zone-right">
           {onStop && running > 0 && (
             <Button
@@ -175,13 +171,12 @@ export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) =
               <SquareIcon /> Arrêter
             </Button>
           )}
-          {cost !== undefined && <span className="zone-cost">≈ {euro(cost)}/mois</span>}
         </span>
       </div>
       {summary && (
         <div className="zone-summary">
           <div>{count} carte{count > 1 ? "s" : ""}</div>
-          <div className={running ? "health busy" : "health"}>{state}{over ? " · Seuil atteint" : ""}</div>
+          <div className={running ? "health busy" : "health"}>{state}</div>
         </div>
       )}
       {/* Toujours rendues pour que React Flow les mesure ; visibles seulement au niveau Zones. */}
