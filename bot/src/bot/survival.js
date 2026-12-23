@@ -75,6 +75,9 @@ export function fixOreSpeeds({ materials }) {
 // harvested with what the bot carries (it would break but drop nothing).
 export async function equipFor(bot, block) {
   if (bot.game?.gameMode === "creative") return null;
+  // Any sword cuts it in one blow (https://minecraft.wiki/w/Bamboo).
+  const sword = /^bamboo(_sapling)?$/.test(block.name) && bot.inventory.items().find((i) => i.name.endsWith("_sword"));
+  if (sword) return void (await bot.equip(sword, "hand")) ?? null;
   const kind = toolKind(block);
   const tools = bot.inventory
     .items()
@@ -458,6 +461,7 @@ async function travelOnce(bot, goal, what, timeoutMs, watch) {
     if (!(error instanceof PushedBack)) throw error;
     bot.lastTrip = { ...bot.lastTrip, retried: true };
     await worldReady(bot);
+    await clearAhead(bot);
     // Careful retry: no diagonal moves (no corner cutting) and no sprint (no overshoot).
     const normal = bot.pathfinder.movements;
     const careful = Object.assign(Object.create(Object.getPrototypeOf(normal)), normal, { allowSprinting: false });
@@ -471,6 +475,34 @@ async function travelOnce(bot, goal, what, timeoutMs, watch) {
   }
 }
 
+// Blocked in front, a player breaks what is in the way and walks on. The cells the body touches, at the
+// feet and at the head, where it is looking. Never its house, a door, or what holds water back.
+const WIDE = 0.3;
+export async function clearAhead(bot) {
+  const { movements } = bot.pathfinder ?? {};
+  if (!movements?.safeToBreak || bot.targetDigBlock || bot.placing) return false;
+  const { position, yaw } = bot.entity;
+  const [x, z] = [-Math.sin(yaw), -Math.cos(yaw)];
+  const seen = new Set();
+  for (const up of [1, 0])
+    for (const side of [0, WIDE, -WIDE]) {
+      const cell = position.offset(x * 0.7 - z * side, up + 0.1, z * 0.7 + x * side).floored();
+      const block = bot.blockAt(cell);
+      if (seen.has(cell.toString()) || block?.boundingBox !== "block" || !movements.safeToBreak(block)) continue;
+      seen.add(cell.toString());
+      if (movements.exclusionAreasBreak.some((cost) => cost(block) > 0)) continue;
+      if (
+        await digBlock(bot, block).then(
+          () => true,
+          () => false,
+        )
+      )
+        return true;
+    }
+  return false;
+}
+
+const CLEARED = 3; // blocks broken in the way, per trip
 const STUCK_MS = 6000; // working out a long way can take 5 s without a step
 function trip(bot, goal, what, timeoutMs, watch = true) {
   return new Promise((resolve, reject) => {
@@ -483,12 +515,21 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
     // Standing still without digging: the path leads nowhere. Better give up now than wait for the time limit.
     let last = null;
     let movedAt = Date.now();
+    let cleared = 0;
+    let clearing = false;
+    const giveUp = () => end(new Error(`I got stuck on the way to ${what}${path ? ` (last path: ${path})` : ""}.`));
     const stuck = setInterval(() => {
       const here = bot.entity?.position;
-      if (!here || !last || bot.targetDigBlock || here.distanceTo(last) > 0.3) {
+      if (!here || !last || clearing || bot.targetDigBlock || here.distanceTo(last) > 0.3) {
         last = here?.clone();
         movedAt = Date.now();
-      } else if (Date.now() - movedAt > STUCK_MS) end(new Error(`I got stuck on the way to ${what}${path ? ` (last path: ${path})` : ""}.`));
+      } else if (Date.now() - movedAt > STUCK_MS) {
+        if (cleared++ >= CLEARED) return giveUp();
+        clearing = true;
+        clearAhead(bot)
+          .then((done) => done || giveUp())
+          .finally(() => (clearing = false));
+      }
     }, 250);
     let path = "";
     let pushedBack = 0;

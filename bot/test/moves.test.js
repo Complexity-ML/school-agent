@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { GoalBreak, fromTheGround, tidyMoves, withTowers } from "../src/bot/moves.js";
+import { GoalBreak, fromDryLand, fromTheGround, tidyMoves, withTowers } from "../src/bot/moves.js";
 
 // A trunk standing on grass at y=0: logs from y=1 to y=8.
 const blockAt = (p) => {
@@ -64,4 +64,27 @@ test("it goes round a solid corner instead of rubbing against it", () => {
   };
   assert.equal(run("none"), 1);
   for (const corner of ["1,0,0", "0,0,1", "1,1,0", "0,1,1"]) assert.equal(run(corner), 0, corner);
+});
+
+test("a tree on dry land comes before one standing in water", () => {
+  // Ground at y=0. Two trunks: x=0 in a pond one block deep, x=10 on grass.
+  const pond = (p) => {
+    const trunk = (p.x === 0 || p.x === 10) && p.z === 0 && p.y >= 1;
+    const name = p.y <= 0 ? "dirt" : trunk ? "oak_log" : p.y === 1 && Math.abs(p.x) < 5 ? "water" : "air";
+    return { name, boundingBox: name === "air" || name === "water" ? "empty" : "block" };
+  };
+  assert.equal(fromDryLand({ blockAt: pond }, new Vec3(0, 2, 0)), false);
+  assert.equal(fromDryLand({ blockAt: pond }, new Vec3(10, 2, 0)), true);
+  const log = new Vec3(0, 5, 0);
+  const world = { raycast: () => ({ position: log }), getBlock: pond };
+  assert.ok(new GoalBreak(log, world).isEnd(new Vec3(1, 1, 0)));
+  assert.ok(!new GoalBreak(log, world, { dry: true }).isEnd(new Vec3(1, 1, 0)));
+});
+
+test("bamboo is cut with the sword", async () => {
+  const { equipFor } = await import("../src/bot/survival.js");
+  const held = [];
+  const bot = { inventory: { items: () => [{ name: "stone_axe" }, { name: "wooden_sword" }] }, equip: async (i) => void held.push(i.name) };
+  assert.equal(await equipFor(bot, { name: "bamboo", material: "mineable/axe", canHarvest: () => true }), null);
+  assert.deepEqual(held, ["wooden_sword"]);
 });

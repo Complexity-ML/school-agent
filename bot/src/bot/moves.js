@@ -1,5 +1,6 @@
 // Tidy moves, as a player makes them: on the ground, no pillar under the feet, no walk on treetops.
 import pathfinderPkg from "mineflayer-pathfinder";
+import { Vec3 } from "vec3";
 import { isA } from "./families.js";
 
 const { goals } = pathfinderPkg;
@@ -45,14 +46,35 @@ export async function withTowers(bot, work) {
 // Where to stand to break a block. GoalLookAtBlock measures from the feet to 1.6 *above* the block:
 // for it a log 4 blocks up is out of reach, so the bot climbed. Measured here from the eyes.
 export class GoalBreak extends goals.GoalLookAtBlock {
-  constructor(pos, world) {
+  constructor(pos, world, { dry = false } = {}) {
     super(pos, world, { reach: 8 });
+    this.dry = dry;
   }
 
   isEnd(node) {
+    if (this.dry && isLiquid(this.world.getBlock?.(new Vec3(node.x, node.y, node.z)))) return false;
     const away = Math.hypot(node.x - this.pos.x, node.y + EYES - (this.pos.y + 0.5), node.z - this.pos.z);
     return away <= ARM && super.isEnd(node);
   }
+}
+
+// Can the block be reached with dry feet? Afloat it breaks 5 times slower, head under water 25 times
+// (https://minecraft.wiki/w/Breaking): such a tree comes last.
+const isLiquid = (block) => /water|lava|kelp|seagrass|bubble_column/.test(block?.name ?? "");
+export function fromDryLand(bot, pos) {
+  return [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ].some(([x, z]) => {
+    for (let down = 0; down <= UP; down++) {
+      const feet = bot.blockAt(pos.offset(x, -down, z));
+      if (!feet || isLiquid(feet)) return false;
+      if (feet.boundingBox !== "block" && bot.blockAt(pos.offset(x, -down - 1, z))?.boundingBox === "block") return true;
+    }
+    return false;
+  });
 }
 
 // A log the bot can cut with its feet on the ground (true for any other block).

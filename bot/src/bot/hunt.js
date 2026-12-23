@@ -2,7 +2,7 @@
 import pathfinderPkg from "mineflayer-pathfinder";
 import { isA } from "./families.js";
 import { wander } from "./seek.js";
-import { alarm, collectDrops, equipWeapon, waitFor } from "./survival.js";
+import { alarm, clearAhead, collectDrops, equipWeapon, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -77,7 +77,10 @@ async function chase(bot, prey, shouldStop) {
       if (bot.entity.position.distanceTo(at) > 1 || bot.targetDigBlock || prey.position.distanceTo(bot.entity.position) <= REACH) {
         at = bot.entity.position.clone();
         movedAt = Date.now();
-      } else if (Date.now() - movedAt > BLOCKED_MS) break;
+      } else if (Date.now() - movedAt > BLOCKED_MS) {
+        if (!(await clearAhead(bot))) break;
+        movedAt = Date.now();
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
     return down || (struck > 0 && !bot.entities[prey.id]);

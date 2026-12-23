@@ -5,7 +5,7 @@ import { Vec3 } from "vec3";
 import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
 import { isA, variants } from "./families.js";
-import { GoalBreak, fromTheGround, isTree, withTowers } from "./moves.js";
+import { GoalBreak, fromDryLand, fromTheGround, isTree, withTowers } from "./moves.js";
 import { surface } from "./breath.js";
 import { DECOR, countDecor, decorSpots, inHomeShell, onSite, sizeFor } from "./home.js";
 import { placeAt } from "./place.js";
@@ -321,9 +321,11 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       let alarmed = null;
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
         if ((alarmed = alarm(bot))) break;
-        const spot = reachableFirst(bot, findKnown(bot, { matching: ids, maxDistance: RADIUS })).find(
+        const spots = reachableFirst(bot, findKnown(bot, { matching: ids, maxDistance: RADIUS })).filter(
           (p) => !skipped.has(p.toString()) && fromTheGround(bot, p) && !inHomeShell(bot.site?.(), p),
         );
+        const dry = spots.find((p) => fromDryLand(bot, p));
+        const spot = dry ?? spots[0];
         if (!spot) {
           // None left around: go and look further, unless some are there but out of reach.
           try {
@@ -342,7 +344,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
           if (bot.entity.position.y - spot.y > DEEP) await digDown(bot, spot.y + 2, `the ${block}`, shouldStop);
           await travel(
             bot,
-            new GoalBreak(target.position, bot.world),
+            new GoalBreak(target.position, bot.world, { dry: Boolean(dry) }),
             `the ${block} at ${spot}`,
             20000 + 1500 * Math.abs(target.position.y - bot.entity.position.y),
           );

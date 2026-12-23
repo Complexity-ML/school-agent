@@ -250,6 +250,30 @@ test("alarm: only a strategy sent by School Agent interrupts an action", async (
   assert.equal(alarm(bot), null, "already playing it");
 });
 
+test("blocked in front, it breaks what is in the way, never its house", async () => {
+  const { clearAhead } = await import("../src/bot/survival.js");
+  const run = async (house) => {
+    const dug = [];
+    const gone = new Set();
+    const bot = {
+      entity: { position: new Vec3(0.5, 64, 0.5), yaw: 0, onGround: true }, // looks north
+      blockAt: (p) => {
+        const solid = p.z === -1 && p.x === 0 && p.y >= 64 && !gone.has(p.toString());
+        return { name: solid ? "bamboo" : "air", boundingBox: solid ? "block" : "empty", position: p };
+      },
+      dig: async (b) => void (dug.push(b.position), gone.add(b.position.toString())),
+      digTime: () => 10,
+      stopDigging: () => {},
+      inventory: { items: () => [] },
+      pathfinder: { movements: { safeToBreak: () => true, exclusionAreasBreak: [() => (house ? 100 : 0)] } },
+    };
+    const done = await clearAhead(bot);
+    return [done, dug.length];
+  };
+  assert.deepEqual(await run(false), [true, 1]);
+  assert.deepEqual(await run(true), [false, 0]);
+});
+
 test("an alarm stops a trip and the movement sensor says so", async () => {
   const { sensors, Alarmed } = await import("../src/bot/survival.js");
   const bot = {
