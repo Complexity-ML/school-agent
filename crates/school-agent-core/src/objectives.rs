@@ -17,15 +17,26 @@ pub struct Objective {
     pub rule: &'static str,
     /// Cartes jouées quand la règle est vraie : (type de carte, réglages).
     pub steps: Vec<(&'static str, Value)>,
+    /// Passe avant les autres objectifs, juste après l'observation du cycle (s'abriter avant d'aller couper du bois).
+    pub first: bool,
 }
 
 fn objective(id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
-    Objective { id, label, description, rule, steps }
+    Objective { id, label, description, rule, steps, first: false }
+}
+
+impl Objective {
+    fn first(mut self) -> Self {
+        self.first = true;
+        self
+    }
 }
 
 /// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
 pub fn objectives() -> Vec<Objective> {
     vec![
+        objective("shelter", "Abri : la nuit ou face aux monstres", "Le bot se met à l'abri tant qu'il fait nuit ou qu'un monstre est proche : abri d'urgence au début, sa maison ensuite. Passe avant les autres objectifs.", "input.sensors.danger == true",
+            vec![("mc_take_shelter", json!({}))]).first(),
         objective("eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
         objective("wood", "Bois : 8 bûches", "Le bot coupe du chêne tant qu'il a moins de 8 bûches.", "input.inventory.oak_log < 8",
             vec![("mc_dig_block", json!({ "block": "oak_log", "count": 4 }))]),

@@ -160,3 +160,87 @@ test("before moving, the bot waits for the world around it to be loaded", async 
   };
   await travel(bot, {}, "x", 1000);
 });
+
+test("sensors: night, nearest enemy and danger, read without acting", async () => {
+  const { sensors } = await import("../src/bot/survival.js");
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 6000 }, entities: {} };
+  assert.deepEqual(sensors(bot), {
+    night: false,
+    time: 6000,
+    enemy: "none",
+    enemyDistance: 99,
+    health: 20,
+    hurt: false,
+    food: 20,
+    hungry: false,
+    oxygen: 20,
+    inWater: false,
+    onFire: false,
+    inventoryFull: false,
+    atHome: false,
+    danger: false,
+    move: "idle",
+  });
+  bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(8, 64, 0) };
+  assert.equal(sensors(bot).enemy, "zombie");
+  assert.equal(sensors(bot).enemyDistance, 8);
+  assert.equal(sensors(bot).danger, true, "an enemy 8 blocks away");
+  bot.entities = {};
+  bot.time.timeOfDay = 18000;
+  assert.equal(sensors(bot).danger, true, "night");
+});
+
+test("movement sensor: says how the last trip went", async () => {
+  const { sensors } = await import("../src/bot/survival.js");
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, entities: {}, pathfinder: { setGoal: () => {}, goto: async () => {} } };
+  await travel(bot, {}, "the tree", 1000);
+  assert.equal(sensors(bot).move, "arrived");
+  bot.pathfinder.goto = () => Promise.reject(new Error("No path to the goal!"));
+  await assert.rejects(travel(bot, {}, "the moon", 1000));
+  assert.equal(sensors(bot).move, "no path");
+});
+
+test("sensors: hunger, wounds, home", async () => {
+  const { sensors } = await import("../src/bot/survival.js");
+  const bot = {
+    entity: { position: new Vec3(17.5, 64, 26.5) },
+    time: { timeOfDay: 1000 },
+    entities: {},
+    health: 5,
+    food: 9,
+    home: () => ({ origin: { x: 16, y: 64, z: 25 }, width: 5, depth: 5 }),
+  };
+  const s = sensors(bot);
+  assert.equal(s.hungry, true);
+  assert.equal(s.hurt, true);
+  assert.equal(s.danger, true, "low health is a danger");
+  assert.equal(s.atHome, true);
+});
+
+test("alarm: an enemy close or low health interrupts an action; far or healthy does not", async () => {
+  const { alarm } = await import("../src/bot/survival.js");
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 18000 }, entities: {}, health: 20 };
+  assert.equal(alarm(bot), null, "night alone does not stop a harvest");
+  bot.entities[1] = { name: "skeleton", type: "hostile", position: new Vec3(10, 64, 0) };
+  assert.equal(alarm(bot), null, "10 blocks away: keep going");
+  bot.entities[1].position = new Vec3(4, 64, 0);
+  assert.match(alarm(bot), /skeleton is 4 blocks away/);
+  bot.entities = {};
+  bot.health = 5;
+  assert.match(alarm(bot), /health is low/);
+});
+
+test("an alarm stops a trip and the movement sensor says so", async () => {
+  const { sensors, Alarmed } = await import("../src/bot/survival.js");
+  const bot = {
+    entity: { position: new Vec3(0, 64, 0) },
+    time: { timeOfDay: 1000 },
+    entities: {},
+    health: 20,
+    pathfinder: { setGoal: () => {}, goto: () => new Promise(() => {}) },
+  };
+  const trip = travel(bot, {}, "the tree", 5000);
+  setTimeout(() => (bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(3, 64, 0) }), 50);
+  await assert.rejects(trip, (e) => e instanceof Alarmed && /zombie is 3 blocks away/.test(e.message));
+  assert.equal(sensors(bot).move, "interrupted");
+});

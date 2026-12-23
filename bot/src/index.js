@@ -71,7 +71,16 @@ function connect() {
 
   current.once("spawn", () => {
     const bot = current;
-    bot.pathfinder.setMovements(new Movements(bot));
+    // The house as the sensors see it (atHome), once it is finished.
+    bot.home = () => {
+      const h = homes.get();
+      return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth } : null;
+    };
+    const movements = new Movements(bot);
+    // Doors are walked through, never dug: digging one would wreck the house's door.
+    movements.canOpenDoors = true;
+    for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);
+    bot.pathfinder.setMovements(movements);
     for (const [port, options] of [
       [viewerPort, { firstPerson: true }],
       [thirdPersonPort, { follow: true }],

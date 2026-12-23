@@ -28,6 +28,7 @@ const ARGS: &[(&str, &[&str])] = &[
     ("eat", &[]),
     ("build_plan", &["plan"]),
     ("build_home", &["width", "depth", "height", "material"]),
+    ("take_shelter", &[]),
     ("say", &["message"]),
     ("stop", &[]),
 ];
@@ -93,6 +94,26 @@ pub async fn activity(limit: u32) -> anyhow::Result<Value> {
     let args = Map::from_iter([("limit".to_string(), json!(limit.clamp(1, 100)))]);
     let data = call_raw("get_activity", args, Duration::from_secs(10)).await?.context("le bot ne répond pas au ping")?;
     Ok(data.get("events").cloned().unwrap_or_else(|| json!([])))
+}
+
+/// État du bot maintenant (inventaire, vie, capteurs, maison) : une lecture, sans action ni modèle.
+pub async fn state() -> anyhow::Result<Value> {
+    call_raw("get_state", Map::new(), Duration::from_secs(10)).await?.context("le bot ne répond pas au ping")
+}
+
+/// Une Condition voit toujours l'état du bot : si son entrée ne l'a pas (elle suit un déclencheur,
+/// pas une carte du bot), il est lu en direct. Les champs de l'entrée gardent la priorité.
+pub fn with_state(input: Value, state: &Value) -> Value {
+    match (input, state) {
+        (Value::Object(mut input), Value::Object(state)) => {
+            for (k, v) in state {
+                input.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+            Value::Object(input)
+        }
+        (Value::Null, state) => state.clone(),
+        (input, _) => input,
+    }
 }
 
 /// Carte qui correspond à un outil utilisé par l'agent : (type de carte, réglages).
@@ -162,6 +183,16 @@ pub async fn run(_project: Uuid, card: &CardInstance) -> anyhow::Result<CardOutc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_condition_after_a_trigger_gets_the_bot_state_without_losing_its_input() {
+        let state = json!({ "sensors": { "danger": true }, "health": 20 });
+        let input = with_state(json!({ "heure": "2026-12-23T08:00:00+01:00", "health": 7 }), &state);
+        assert_eq!(input["sensors"]["danger"], true);
+        assert_eq!(input["health"], 7, "l'entrée garde la priorité");
+        assert_eq!(input["heure"], "2026-12-23T08:00:00+01:00");
+        assert_eq!(with_state(Value::Null, &state)["health"], 20);
+    }
 
     #[test]
     fn a_card_output_carries_the_bot_state_for_conditions() {

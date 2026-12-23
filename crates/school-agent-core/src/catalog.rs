@@ -228,6 +228,8 @@ pub fn catalog() -> Vec<CardKind> {
         card("mc_build_plan", Minecraft, "Construire un plan", "Le bot construit le plan en couches de texte, 2 blocs devant lui.", "pencil",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![field("plan", "Plan", ConfigFieldKind::LongText, json!("legend: P=oak_planks .=air\nlayer 1:\nPPP\nP.P\nPPP"))], free, false),
+        card("mc_take_shelter", Minecraft, "S'abriter", "Le bot se met à l'abri jusqu'à ce que le danger passe : dans sa maison si elle est finie, porte fermée ; sinon dans un abri d'urgence de blocs autour de lui, repris ensuite.", "stop",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)], vec![], free, false),
         card("mc_build_home", Minecraft, "Construire / agrandir la maison", "Le bot construit sa maison, toujours au même endroit : murs, porte, toit. Il pose ce que ses blocs permettent et termine aux passages suivants ; plus grande, il l'agrandit sur place.", "pencil",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![

@@ -127,6 +127,19 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
   );
 
   server.registerTool(
+    "get_state",
+    {
+      title: "Bot state",
+      description: "The bot's state right now: inventory, health, food, position, sensors (night, enemy, hunger, danger...), house. Read only.",
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const state = hub.state();
+      return { ...text(state), structuredContent: state };
+    },
+  );
+
+  server.registerTool(
     "get_activity",
     {
       title: "Recent activity",

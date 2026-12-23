@@ -91,7 +91,18 @@ impl Activities {
                 card.config.entry(f.key).or_insert(f.default);
             }
         }
-        let outcome = match cards::run(&self.db, call.project, &card, call.input).await {
+        // Les capteurs du bot sont toujours accessibles aux Conditions (input.sensors…, input.inventory…).
+        let mut input = call.input;
+        if card.kind == "condition" && input.get("sensors").is_none() {
+            let rule = card.config.get("rule").and_then(Value::as_str).unwrap_or("");
+            let bot_keys = ["input.sensors", "input.inventory", "input.health", "input.food", "input.position", "input.home"];
+            if bot_keys.iter().any(|k| rule.contains(k)) {
+                if let Ok(state) = super::bot::state().await {
+                    input = super::bot::with_state(input, &state);
+                }
+            }
+        }
+        let outcome = match cards::run(&self.db, call.project, &card, input).await {
             Ok(o) => o,
             Err(e) => CardOutcome::error(format!("Erreur : {e}")),
         };

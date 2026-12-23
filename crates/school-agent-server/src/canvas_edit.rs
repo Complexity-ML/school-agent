@@ -404,10 +404,22 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
     let new_id = |prefix: &str| format!("{prefix}{}", uuid::Uuid::new_v4().simple());
     let label = |kind: &str| school_agent_core::catalog::find(kind).map(|k| k.label).ok_or("Type de carte inconnu");
     let mut changes = Vec::new();
+    let is_trigger = |c: &Value| school_agent_core::catalog::find(c["kind"].as_str().unwrap_or("")).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger);
+    // Objectif prioritaire (l'abri) : il s'insère juste après la tête du cycle, la carte que le
+    // déclencheur lance. Les fils qui partaient de cette tête repartent de l'objectif.
+    let head = o.first.then(|| wires.values().find(|w| cards.get(w["source"].as_str().unwrap_or("")).is_some_and(|c| is_trigger(c)))).flatten().and_then(|w| w["target"].as_str()).map(str::to_string);
+    let mut detached: Vec<(String, String)> = Vec::new();
+    if let Some(head) = &head {
+        for (id, w) in wires.iter().filter(|(_, w)| w["source"] == json!(head) && w["sourcePort"] == "out") {
+            changes.push(Change { collection: Collection::Wires, action: Action::Remove, id: id.clone(), fields: BTreeMap::new() });
+            detached.push((w["target"].as_str().unwrap_or("").to_string(), w["targetPort"].as_str().unwrap_or("in").to_string()));
+        }
+    }
     let mut add = |collection, id: &str, fields: BTreeMap<String, Value>| changes.push(Change { collection, action: Action::Add, id: id.to_string(), fields });
-    let wire = |from: &(String, String), to: &str| -> (String, BTreeMap<String, Value>) {
-        (new_id("w"), BTreeMap::from([("source".into(), json!(from.0)), ("sourcePort".into(), json!(from.1)), ("target".into(), json!(to)), ("targetPort".into(), json!("in"))]))
+    let wire_to = |from: &(String, String), to: &str, port: &str| -> (String, BTreeMap<String, Value>) {
+        (new_id("w"), BTreeMap::from([("source".into(), json!(from.0)), ("sourcePort".into(), json!(from.1)), ("target".into(), json!(to)), ("targetPort".into(), json!(port))]))
     };
+    let wire = |from: &(String, String), to: &str| wire_to(from, to, "in");
     let bottom = zones
         .values()
         .map(|z| num(z, "y") + num(z, "height"))
@@ -416,8 +428,10 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
     let mut y = bottom.map_or(0.0, |b| b + 80.0 + HEADER);
 
     // Sorties à relier au nouvel objectif.
-    let has_trigger = cards.values().any(|c| school_agent_core::catalog::find(c["kind"].as_str().unwrap_or("")).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger));
-    let previous: Vec<(String, String)> = if !has_trigger {
+    let has_trigger = cards.values().any(is_trigger);
+    let previous: Vec<(String, String)> = if let Some(head) = &head {
+        vec![(head.clone(), "out".to_string())]
+    } else if !has_trigger {
         let (zone, tick, look) = (new_id("z"), new_id("c"), new_id("c"));
         add(Collection::Zones, &zone, BTreeMap::from([
             ("label".into(), json!("Cycle : chaque minute")), ("color".into(), json!(THEME_COLORS[5])),
@@ -435,19 +449,24 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
         y += ZONE_H + 80.0;
         vec![(look, "out".into())]
     } else {
-        // Dernier objectif : la zone la plus basse ; ses sorties sans fil.
-        let last = zones.values().max_by(|a, b| num(a, "y").total_cmp(&num(b, "y")));
+        // Dernier objectif : la zone la plus basse qui a encore des sorties sans fil (l'abri, inséré
+        // en tête du cycle, est dessiné en bas mais ses sorties sont déjà reliées).
         let wired: HashSet<(&str, &str)> = wires.values().filter_map(|w| Some((w["source"].as_str()?, w["sourcePort"].as_str()?))).collect();
-        let mut open = Vec::new();
-        for c in cards.values().filter(|c| last.is_some_and(|z| c["zoneId"] == z["id"])) {
-            let (id, kind) = (c["id"].as_str().unwrap_or(""), c["kind"].as_str().unwrap_or(""));
-            for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default() {
-                if !wired.contains(&(id, port.id.as_str())) && !(kind == "condition" && port.id == "yes") {
-                    open.push((id.to_string(), port.id.clone()));
+        let open_of = |z: &Value| {
+            let mut open = Vec::new();
+            for c in cards.values().filter(|c| c["zoneId"] == z["id"]) {
+                let (id, kind) = (c["id"].as_str().unwrap_or(""), c["kind"].as_str().unwrap_or(""));
+                for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default() {
+                    if !wired.contains(&(id, port.id.as_str())) && !(kind == "condition" && port.id == "yes") {
+                        open.push((id.to_string(), port.id.clone()));
+                    }
                 }
             }
-        }
-        open
+            open
+        };
+        let mut by_height: Vec<&Value> = zones.values().collect();
+        by_height.sort_by(|a, b| num(b, "y").total_cmp(&num(a, "y")));
+        by_height.into_iter().map(open_of).find(|open| !open.is_empty()).unwrap_or_default()
     };
 
     let zone = new_id("z");
@@ -475,6 +494,13 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) ->
         let (id, fields) = wire(&last, &card);
         add(Collection::Wires, &id, fields);
         last = (card, "out".into());
+    }
+    // Après l'objectif prioritaire, atteint ou non, le cycle reprend où il allait.
+    for (target, port) in &detached {
+        for from in [&(cond.clone(), "no".to_string()), &last] {
+            let (id, fields) = wire_to(from, target, port);
+            add(Collection::Wires, &id, fields);
+        }
     }
     let mut result = apply(doc, Edit { project_id: String::new(), revision: revision(doc), dry_run: false, changes }, beta, false, palette)?;
     result["zone"] = json!(zone);
@@ -510,6 +536,29 @@ mod objective_tests {
         assert!(into(cond, "no"), "objectif atteint : on passe au suivant");
         assert!(into(dig, "out"), "objectif rempli : on passe au suivant");
         assert_eq!(cards.values().filter(|c| c["kind"] == "schedule").count(), 1, "un seul cycle");
+    }
+
+    #[test]
+    fn the_shelter_goes_first_right_after_the_cycle_head() {
+        let doc = Doc::new();
+        add_objective(&doc, false, &palette(), "wood").unwrap();
+        add_objective(&doc, false, &palette(), "shelter").unwrap();
+        let [cards, _, wires] = read(&doc);
+        let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
+        let wood = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_log < 8").unwrap();
+        let danger = cards.values().find(|c| c["config"]["rule"] == "input.sensors.danger == true").unwrap();
+        let shelter = cards.values().find(|c| c["kind"] == "mc_take_shelter").unwrap();
+        let wired = |a: &Value, port: &str, b: &Value| wires.values().any(|w| w["source"] == a["id"] && w["sourcePort"] == port && w["target"] == b["id"]);
+        assert!(wired(look, "out", danger), "l'observation mène d'abord à l'abri");
+        assert!(!wired(look, "out", wood), "plus directement au bois");
+        assert!(wired(danger, "no", wood), "pas de danger : on va au bois");
+        assert!(wired(shelter, "out", wood), "à l'abri jusqu'au matin, puis le bois");
+
+        // Un objectif ordinaire ajouté ensuite se branche toujours à la fin.
+        add_objective(&doc, false, &palette(), "planks").unwrap();
+        let [cards, _, wires] = read(&doc);
+        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_planks < 8").unwrap();
+        assert!(wires.values().any(|w| w["source"] == wood["id"] && w["sourcePort"] == "no" && w["target"] == planks["id"]));
     }
 
     #[test]

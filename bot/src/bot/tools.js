@@ -4,7 +4,22 @@ import pathfinderPkg from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
-import { collectDrops, craft, digBlock, eat, equipFor, gainedSince, hostilesNear, inventoryCounts, placeWithRoom, travel, waitFor } from "./survival.js";
+import {
+  collectDrops,
+  craft,
+  digBlock,
+  eat,
+  equipFor,
+  gainedSince,
+  hostilesNear,
+  inventoryCounts,
+  placeWithRoom,
+  sensors,
+  alarm,
+  Alarmed,
+  travel,
+  waitFor,
+} from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -34,6 +49,10 @@ export const TOOL_DEFINITIONS = [
     ["item"],
   ),
   fn("eat", "Eat the best food in the inventory."),
+  fn(
+    "take_shelter",
+    "Hide until it is safe (day, no monster near): in the bot's house if it is finished and near, door closed; otherwise in an emergency shelter of blocks built around the bot, taken back afterwards.",
+  ),
   fn(
     "build_home",
     "Build or grow the bot's own house, always at the same place: walls around a width x depth floor, a door, a flat roof. Places what the materials allow; call again later to finish or to make it bigger.",
@@ -101,6 +120,8 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     const order = buildOrder(blocks);
     for (const [i, b] of order.entries()) {
       if (shouldStop()) return { placed, total: order.length, skipped, missing, stopped: true };
+      const reason = alarm(bot);
+      if (reason) return { placed, total: order.length, skipped, missing, stopped: true, reason };
       const pos = origin.offset(b.x, b.y, b.z);
       onProgress({ done: i, total: order.length, block: b.block });
       const here = bot.blockAt(pos);
@@ -119,6 +140,49 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     }
     onProgress({ done: order.length, total: order.length });
     return { placed, total: order.length, skipped, missing, done: !missing && !skipped.length };
+  }
+
+  async function closeDoor(at) {
+    const door = bot.blockAt(at);
+    if (door?.name.endsWith("_door") && door.getProperties?.().open) await bot.activateBlock(door);
+  }
+
+  // Emergency shelter: blocks around the cells the bot stands in (feet and head) and one roof.
+  // Returns where it placed them, to take them back once it is safe.
+  async function wallIn() {
+    const creative = bot.game?.gameMode === "creative";
+    const feet = bot.entity.position;
+    const base = feet.floored();
+    const mine = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (occupies(feet, base.offset(dx, 0, dz))) mine.push(base.offset(dx, 0, dz));
+    const key = (p) => `${p.x},${p.z}`;
+    const taken = new Set(mine.map(key));
+    const spots = [];
+    for (const cell of mine) {
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const side = cell.offset(dx, 0, dz);
+        if (!taken.has(key(side)) && !spots.some((s) => s.equals(side))) spots.push(side, side.offset(0, 1, 0));
+      }
+      spots.push(cell.offset(0, 2, 0));
+    }
+    const placed = [];
+    for (const pos of spots) {
+      if (bot.blockAt(pos)?.boundingBox === "block") continue;
+      const block = SHELTER_BLOCKS.find((b) => countItem(b));
+      if (!block && !creative) break;
+      try {
+        await placeAt(bot, pos, block ?? "dirt", creative);
+        placed.push(pos);
+      } catch {
+        // nothing to lean on there: the next spots still help
+      }
+    }
+    return placed;
   }
 
   // An oak door in the doorway: crafted if needed, placed from outside so that it opens inwards.
@@ -195,7 +259,9 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       let done = 0;
       let reason = "";
       const skipped = new Set(); // blocks the bot could not get or break: try the next one, three at most
+      let alarmed = null;
       while (done < Math.min(count, 16) && skipped.size < 3 && !shouldStop()) {
+        if ((alarmed = alarm(bot))) break;
         const spot = reachableFirst(bot, bot.findBlocks({ matching: id, maxDistance: RADIUS, count: 64 })).find((p) => !skipped.has(p.toString()));
         if (!spot) break;
         const target = bot.blockAt(spot);
@@ -208,12 +274,20 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
           // pong: the server confirms the block is gone
           if (!(await gone)) throw new Error(`the server did not confirm the ${block} at ${spot} broke`);
         } catch (error) {
+          if (error instanceof Alarmed) {
+            alarmed = alarm(bot) ?? error.message;
+            break;
+          }
           skipped.add(spot.toString());
           reason = error.message;
           continue;
         }
         done++;
         await collectDrops(bot, target.position);
+      }
+      if (alarmed) {
+        const got = gainedSince(bot, before);
+        return `Interrupted after ${done} ${block}${got ? ` (picked up ${got})` : ""}: ${alarmed}.`;
       }
       if (!done) throw new Error(skipped.size ? `I could not get any ${block} (${reason}).` : `No ${block} within ${RADIUS} blocks.`);
       const gained = gainedSince(bot, before);
@@ -255,12 +329,40 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         if (missing.length) throw new Error(`To build this plan I'm missing: ${missing.join(", ")}.`);
       }
       const origin = frontOrigin(bot);
-      const { placed, total, skipped, stopped } = await buildAt(origin, parsed.blocks);
+      const { placed, total, skipped, stopped, reason } = await buildAt(origin, parsed.blocks);
       const size = `${parsed.size.x}x${parsed.size.z}, ${parsed.size.y} high`;
-      if (stopped) return `Stopped after placing ${placed} of ${total} blocks.`;
+      if (stopped) return `Stopped after placing ${placed} of ${total} blocks${reason ? `: ${reason}` : ""}.`;
       return skipped.length
         ? `Built ${placed} of ${total} blocks (${size}). Could not place ${skipped.length}: ${skipped.slice(0, 5).join("; ")}.`
         : `Built the plan: ${placed} blocks placed (${size}).`;
+    },
+
+    // The shelter grows with the game: an emergency hut of blocks around the bot at first, the house
+    // once it is finished. Waits there until it is safe again, nine minutes at most (a night lasts ~8).
+    async take_shelter() {
+      const started = Date.now();
+      const saved = home?.get();
+      const origin = saved?.origin && new Vec3(saved.origin.x, saved.origin.y, saved.origin.z);
+      let where;
+      let walls = [];
+      if (saved?.built && origin.distanceTo(bot.entity.position) < 64) {
+        const { width, depth } = saved.built;
+        const inside = origin.offset(Math.floor(width / 2), 0, Math.floor(depth / 2));
+        await travel(bot, new goals.GoalBlock(inside.x, inside.y, inside.z), "the inside of my house", 60000, { watch: false });
+        await closeDoor(origin.offset(Math.floor(width / 2), 0, 0));
+        where = "in my house";
+      } else {
+        walls = await wallIn();
+        where = `in an emergency shelter (${walls.length} blocks)`;
+      }
+      while (sensors(bot).danger && Date.now() - started < SHELTER_MAX_MS && !shouldStop()) await new Promise((r) => setTimeout(r, 2000));
+      const minutes = Math.round((Date.now() - started) / 60000);
+      const safe = !sensors(bot).danger;
+      for (const pos of walls) {
+        const b = bot.blockAt(pos);
+        if (b && b.boundingBox === "block") await digBlock(bot, b).catch(() => {});
+      }
+      return `Sheltered ${where} for ${minutes} min; ${safe ? "it is safe again" : "still dangerous, I stopped waiting"}.`;
     },
 
     // The bot's own house, always at the same place: each call places what the materials allow
@@ -281,7 +383,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         home?.set({ origin: { x: origin.x, y: origin.y, z: origin.z }, grounded: true, built: saved?.built ?? null });
       }
       const blocks = [...foundation(bot, origin, plan.size, material), ...plan.blocks];
-      const { placed, total, skipped, missing, stopped, done } = await buildAt(origin, blocks, { clear: plan.clear, partial: true });
+      const { placed, total, skipped, missing, stopped, done, reason } = await buildAt(origin, blocks, { clear: plan.clear, partial: true });
       // The door comes last: walls and roof first, then 6 planks for the door.
       let doorProblem = null;
       if (done) doorProblem = await placeDoor(origin.offset(plan.door.x, plan.door.y, plan.door.z)).catch((e) => e.message);
@@ -290,7 +392,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         return `My house is ${size} at ${origin}, door included.${placed ? ` I placed ${placed} blocks.` : ""}`;
       }
       if (done) return `House ${size}: walls and roof done; the door is missing (${doorProblem}).`;
-      if (stopped) return `Stopped after placing ${placed} blocks of my house.`;
+      if (stopped) return `Stopped after placing ${placed} blocks of my house${reason ? `: ${reason}` : ""}.`;
       const left = [missing && `${missing} more ${material}`, skipped.length && `${skipped.length} blocks I could not place`].filter(Boolean).join(" and ");
       // Waiting for blocks is not a failure: the next pass carries on once the bot has gathered more.
       if (!placed && missing) return `House ${size}: waiting for ${material}, ${missing} still to place.`;
@@ -365,6 +467,9 @@ function frontOrigin(bot) {
   const dz = Math.round(-Math.cos(yaw));
   return bot.entity.position.floored().offset(dx * 2, 0, dz * 2);
 }
+
+const SHELTER_MAX_MS = 9 * 60 * 1000;
+const SHELTER_BLOCKS = ["dirt", "cobblestone", "oak_planks"];
 
 const FACES = [
   [0, -1, 0],

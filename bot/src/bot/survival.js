@@ -111,7 +111,57 @@ export function botState(bot) {
     health: Math.round(bot.health ?? 0),
     food: bot.food ?? 0,
     position: p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null,
+    sensors: sensors(bot),
   };
+}
+
+// Sensors: what the bot perceives, read without acting (0 tokens). Every bot card carries them in
+// its output and the engine reads them for any Condition that has none, so a rule can test
+// `input.sensors.hungry == true`, `input.sensors.enemyDistance < 8`... One comparison per rule:
+// `danger` sums up the usual reasons to hide.
+export const ENEMY_RADIUS = 16;
+export const DANGER_DISTANCE = 12;
+export function sensors(bot) {
+  const time = bot.time?.timeOfDay ?? 0;
+  const night = time >= 13000 && time < 23000; // when monsters spawn
+  const enemy = bot.entity?.position ? hostilesNear(bot, ENEMY_RADIUS)[0] : undefined;
+  const enemyDistance = enemy ? Math.round(enemy.position.distanceTo(bot.entity.position)) : 99;
+  const health = Math.round(bot.health ?? 20);
+  const food = bot.food ?? 20;
+  const home = bot.home?.();
+  return {
+    night,
+    time: Math.round(time),
+    enemy: enemy?.name ?? "none",
+    enemyDistance,
+    health,
+    hurt: health <= 10,
+    food,
+    hungry: food < 14,
+    oxygen: bot.oxygenLevel ?? 20,
+    inWater: Boolean(bot.entity?.isInWater),
+    onFire: Boolean((bot.entity?.metadata?.[0] ?? 0) & 0x01),
+    inventoryFull: typeof bot.inventory?.emptySlotCount === "function" ? bot.inventory.emptySlotCount() === 0 : false,
+    atHome: Boolean(home && bot.entity?.position && insideBox(bot.entity.position, home)),
+    danger: night || enemyDistance < DANGER_DISTANCE || health <= 6,
+    move: bot.lastTrip?.status ?? "idle",
+  };
+}
+
+function insideBox(p, { origin, width, depth }) {
+  return p.x >= origin.x && p.x < origin.x + width && p.z >= origin.z && p.z < origin.z + depth && Math.abs(p.y - origin.y) < 3;
+}
+
+// Alarm: what must interrupt a long action (a harvest, a build, a trip) right now. The action stops
+// and says why; the reflexes (self-defence, eating) and the cards take it from there.
+export const ALARM_DISTANCE = 6;
+export function alarm(bot) {
+  const s = sensors(bot);
+  if (s.enemyDistance <= ALARM_DISTANCE) return `a ${s.enemy} is ${s.enemyDistance} blocks away`;
+  if (s.health <= 6) return `my health is low (${s.health}/20)`;
+  if (s.oxygen <= 6) return "I am running out of air";
+  if (s.onFire) return "I am on fire";
+  return null;
 }
 
 // What the inventory gained since a snapshot, as "3 cobblestone, 2 dirt".
@@ -176,6 +226,8 @@ export const PUSHBACK_LIMIT = 20;
 // the pathfinder cuts a corner diagonally, mineflayer's physics slides along the corner block at head
 // height, the server counts it as walking into that block. Caught by travel(), which retries carefully.
 export class PushedBack extends Error {}
+// An alarm (enemy close, low health...) stopped the trip.
+export class Alarmed extends Error {}
 
 // Right after a (re)connection the chunks around the bot are not loaded yet: it sees no block, its
 // physics waits, and the server keeps putting it back. Moving only makes sense once they are there.
@@ -186,12 +238,33 @@ export async function worldReady(bot, timeoutMs = 10000) {
   clearTimeout(timer);
 }
 
-export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS) {
+// Movement sensor: how the last trip went ("arrived", "pushed back, retried", "pushed back",
+// "too long", "no path"), so a card or a student can see why the bot did not get there.
+function noteTrip(bot, status, what) {
+  bot.lastTrip = { status, what, at: Date.now() };
+}
+
+// options.watch: stop on an alarm (default). Hiding from danger sets it to false.
+export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS, { watch = true } = {}) {
+  bot.lastTrip = { status: "moving", what, at: Date.now() };
+  try {
+    await travelOnce(bot, goal, what, timeoutMs, watch);
+    noteTrip(bot, bot.lastTrip?.retried ? "pushed back, retried" : "arrived", what);
+  } catch (error) {
+    const status =
+      error instanceof Alarmed ? "interrupted" : error instanceof PushedBack ? "pushed back" : /within/.test(error.message) ? "too long" : "no path";
+    noteTrip(bot, status, what);
+    throw error;
+  }
+}
+
+async function travelOnce(bot, goal, what, timeoutMs, watch) {
   await worldReady(bot);
   try {
-    return await trip(bot, goal, what, timeoutMs);
+    return await trip(bot, goal, what, timeoutMs, watch);
   } catch (error) {
     if (!(error instanceof PushedBack)) throw error;
+    bot.lastTrip = { ...bot.lastTrip, retried: true };
     await worldReady(bot);
     // Careful retry: no diagonal moves (no corner cutting) and no sprint (no overshoot).
     const normal = bot.pathfinder.movements;
@@ -199,15 +272,21 @@ export async function travel(bot, goal, what, timeoutMs = TRAVEL_MS) {
     careful.getMoveDiagonal = () => {};
     bot.pathfinder.setMovements(careful);
     try {
-      return await trip(bot, goal, what, timeoutMs);
+      return await trip(bot, goal, what, timeoutMs, watch);
     } finally {
       bot.pathfinder.setMovements(normal);
     }
   }
 }
 
-function trip(bot, goal, what, timeoutMs) {
+function trip(bot, goal, what, timeoutMs, watch = true) {
   return new Promise((resolve, reject) => {
+    const watcher = watch
+      ? setInterval(() => {
+          const reason = alarm(bot);
+          if (reason) end(new Alarmed(`I stopped on the way to ${what}: ${reason}.`));
+        }, 500)
+      : null;
     let path = "";
     let pushedBack = 0;
     let spot = null;
@@ -228,6 +307,7 @@ function trip(bot, goal, what, timeoutMs) {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearInterval(watcher);
       bot.removeListener?.("path_update", onPath);
       bot.removeListener?.("forcedMove", onPushedBack);
       if (error) {
@@ -458,7 +538,7 @@ export async function eat(bot) {
 }
 
 export function hostilesNear(bot, radius = 16) {
-  return Object.values(bot.entities)
+  return Object.values(bot.entities ?? {})
     .filter((e) => e.type === "hostile" || HOSTILE.has(e.name))
     .filter((e) => e.position && e.position.distanceTo(bot.entity.position) <= radius)
     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
