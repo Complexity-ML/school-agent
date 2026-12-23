@@ -112,7 +112,7 @@ impl Activities {
         let mut input = call.input;
         if card.kind == "condition" && input.get("sensors").is_none() {
             let rule = card.config.get("rule").and_then(Value::as_str).unwrap_or("");
-            let bot_keys = ["input.sensors", "input.inventory", "input.health", "input.food", "input.position", "input.explored", "input.home"];
+            let bot_keys = ["input.sensors", "input.inventory", "input.health", "input.food", "input.position", "input.explored", "input.home", "input.strategies"];
             if bot_keys.iter().any(|k| rule.contains(k)) {
                 if let Ok(state) = super::bot::state().await {
                     input = super::bot::with_state(input, &state);

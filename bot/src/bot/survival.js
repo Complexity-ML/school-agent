@@ -151,8 +151,7 @@ export function botState(bot) {
 
 // Sensors: what the bot perceives, read without acting (0 tokens). Every bot card carries them in
 // its output and the engine reads them for any Condition that has none, so a rule can test
-// `input.sensors.hungry == true`, `input.sensors.enemyDistance < 8`... One comparison per rule:
-// `danger` is the one reason to hide: monsters stronger than the bot.
+// `input.sensors.hungry == true`, `input.sensors.enemyDistance < 8`... Strategies use them too.
 export const ENEMY_RADIUS = 16;
 export const DANGER_DISTANCE = 12;
 const REFUGE_DISTANCE = 96;
@@ -179,6 +178,7 @@ export function refuge(bot) {
 // its best weapon does: not even one with bare hands, three with a stone sword.
 // It gives them a fight first: it hides once it is losing, or at once from one and a half times its strength.
 const LOSING = 14;
+const LOW = 10; // a zombie takes three hearts at a blow or two: below this, no more fighting on the ground
 const OVERWHELMED = 1.5;
 const ZOMBIES_PER_DAMAGE = 0.7;
 const FIGHT_RADIUS = 8;
@@ -216,22 +216,44 @@ export function outmatched(bot) {
   if (!foes) return false;
   const health = bot.health ?? 20;
   const strength = strengthOf(bot);
-  return health <= 6 || foes > OVERWHELMED * strength || (health <= LOSING && foes > strength);
+  return health < LOW || foes > OVERWHELMED * strength || (health <= LOSING && foes > strength);
 }
+
+const NOWHERE = 999;
+const KINDS = {
+  zombies: new Set(["zombie", "husk", "drowned", "zombie_villager"]),
+  archers: new Set(["skeleton", "stray", "bogged", "pillager"]),
+  spiders: new Set(["spider", "cave_spider"]),
+  creepers: new Set(["creeper"]),
+};
+export const BUILDING = ["dirt", "cobblestone", "planks"]; // what it shelters with
 
 export function sensors(bot) {
   const time = bot.time?.timeOfDay ?? 0;
   const night = isNight(bot);
-  const enemy = bot.entity?.position ? hostilesNear(bot, ENEMY_RADIUS)[0] : undefined;
-  const enemyDistance = enemy ? Math.round(enemy.position.distanceTo(bot.entity.position)) : 99;
+  const foes = bot.entity?.position ? hostilesNear(bot, ENEMY_RADIUS) : [];
+  const away = (e) => (e ? Math.round(e.position.distanceTo(bot.entity.position)) : NOWHERE);
+  const enemyDistance = Math.min(99, away(foes[0]));
+  const near = foes.filter((e) => e.position.distanceTo(bot.entity.position) <= DANGER_DISTANCE);
+  const count = (kind) => near.filter((e) => KINDS[kind].has(e.name)).length;
   const health = Math.round(bot.health ?? 20);
   const food = bot.food ?? 20;
   const home = bot.home?.();
   return {
     night,
     time: Math.round(time),
-    enemy: enemy?.name ?? "none",
+    enemy: foes[0]?.name ?? "none",
     enemyDistance,
+    monsters: near.length,
+    zombies: count("zombies"),
+    archers: count("archers"),
+    spiders: count("spiders"),
+    creepers: count("creepers"),
+    creeperDistance: away(foes.find((e) => e.name === "creeper")),
+    armed: Boolean(bestWeapon(bot)),
+    blocks:
+      typeof bot.inventory?.items === "function" ? bot.inventory.items().reduce((n, i) => n + (BUILDING.some((b) => isA(i.name, b)) ? i.count : 0), 0) : 0,
+    sheltered: Boolean(bot.sheltered),
     health,
     hurt: health <= 10,
     food,
@@ -241,6 +263,8 @@ export function sensors(bot) {
     onFire: Boolean((bot.entity?.metadata?.[0] ?? 0) & 0x01),
     inventoryFull: typeof bot.inventory?.emptySlotCount === "function" ? bot.inventory.emptySlotCount() === 0 : false,
     atHome: Boolean(home && bot.entity?.position && insideBox(bot.entity.position, home)),
+    homeDistance: home && bot.entity?.position ? Math.round(Math.hypot(bot.entity.position.x - home.origin.x, bot.entity.position.z - home.origin.z)) : NOWHERE,
+    farTonight: tooFarTonight(bot),
     danger: outmatched(bot),
     move: bot.lastTrip?.status ?? "idle",
   };
@@ -250,14 +274,16 @@ function insideBox(p, { origin, width, depth }) {
   return p.x >= origin.x && p.x < origin.x + width && p.z >= origin.z && p.z < origin.z + depth && Math.abs(p.y - origin.y) < 3;
 }
 
+// The strategy whose rule holds now, among those School Agent armed. Null while one is being played.
+export const strategyNow = (bot) => (bot.strategies && bot.entity?.position && !bot.strategies.current ? bot.strategies.match(sensors(bot)) : null);
+
 // Alarm: what must interrupt a long action (a harvest, a build, a trip) right now. The action stops
-// and says why; the cards take it from there. Weaker monsters are left to the self-defence reflex.
+// and says why; the strategy is played before the next one.
 export function alarm(bot) {
-  const s = sensors(bot);
-  if (s.danger && s.enemyDistance > FIGHT_RADIUS) return `I am too weak for the night (health ${s.health}/20)`;
-  if (s.danger) return `the monsters are stronger than me (${s.enemy} at ${s.enemyDistance} blocks, health ${s.health}/20)`;
-  if (s.oxygen <= 6) return "I am running out of air";
-  if (s.onFire) return "I am on fire";
+  const strategy = strategyNow(bot);
+  if (strategy) return `my strategy applies (${strategy.when})`;
+  if ((bot.oxygenLevel ?? 20) <= 6) return "I am running out of air";
+  if ((bot.entity?.metadata?.[0] ?? 0) & 0x01) return "I am on fire";
   return null;
 }
 
@@ -773,23 +799,23 @@ const UPKEEP_RANGE = 160;
 const AT_HOME = 48;
 const COME_BACK_MS = 3 * 60 * 1000; // from further away, it comes home for it now and then
 const UPKEEP_PAUSE_MS = 5 * 60 * 1000; // after a pass that failed
-export function startUpkeep(bot, { agent, reinforce, hide, report = () => {} }) {
+export function startUpkeep(bot, { agent, reinforce, play, report = () => {} }) {
   let pausedUntil = 0;
   let lastPass = 0;
-  // Stronger monsters while no order is running: hide now, not when the next card says so.
+  // A strategy that applies while no order is running: now, not when the next card comes.
   const guard = setInterval(() => {
-    if (bot.entity && agent.idle && outmatched(bot))
+    if (bot.entity && agent.idle && strategyNow(bot))
       agent
-        .takeTurn(hide)
+        .takeTurn(play)
         .then(report)
         .catch((error) => report(error.message));
-  }, 500);
+  }, 200);
   const timer = setInterval(async () => {
     const home = bot.home?.();
     if (!home || !bot.entity || !agent.idle || Date.now() < pausedUntil) return;
     const { x, y, z } = home.origin;
     const away = Math.hypot(bot.entity.position.x - x, bot.entity.position.y - y, bot.entity.position.z - z);
-    if (sensors(bot).danger || away > UPKEEP_RANGE || (away > AT_HOME && Date.now() - lastPass < COME_BACK_MS)) return;
+    if (strategyNow(bot) || away > UPKEEP_RANGE || (away > AT_HOME && Date.now() - lastPass < COME_BACK_MS)) return;
     try {
       const done = await agent.takeTurn(reinforce);
       if (done) report(done);
@@ -843,3 +869,6 @@ export function startReflexes(bot, { getConfig, report = () => {} }) {
   bot.once("end", () => clearInterval(timer));
   return () => clearInterval(timer);
 }
+
+// Every sensor a rule can name.
+export const SENSORS = Object.keys(sensors({}));

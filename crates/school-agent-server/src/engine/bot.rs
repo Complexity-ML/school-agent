@@ -30,6 +30,8 @@ const ARGS: &[(&str, &[&str])] = &[
     ("build_home", &["width", "depth", "height", "material"]),
     ("decorate_home", &["item", "count"]),
     ("take_shelter", &[]),
+    ("strategy", &["when", "moves", "where"]),
+    ("fights", &[]),
     ("explore", &[]),
     ("hunt", &["count"]),
     ("smelt_item", &["item", "count"]),
@@ -225,7 +227,11 @@ pub async fn run(_project: Uuid, card: &CardInstance) -> anyhow::Result<CardOutc
         kind => {
             let tool = kind.strip_prefix("mc_").unwrap_or(kind);
             let args = tool_args(tool, &|key| card.config.get(key).cloned()).context("carte Minecraft inconnue")?;
-            let call_args = Map::from_iter([("tool".to_string(), json!(tool)), ("args".to_string(), Value::Object(args))]);
+            let mut call_args = Map::from_iter([("tool".to_string(), json!(tool)), ("args".to_string(), Value::Object(args))]);
+            // La zone en cours : ses stratégies passent avant celles de tout le plan.
+            if let Some(zone) = &card.zone_id {
+                call_args.insert("zone".into(), json!(zone));
+            }
             call("use_tool", call_args, Duration::from_secs(20 * 60)).await
         }
     }

@@ -10,7 +10,7 @@ export type Catalog = {
   /** Objectifs Minecraft prédéfinis : une zone toute faite (Condition puis actions). */
   objectives: Objective[];
 };
-export type Objective = { id: string; label: string; description: string; rule: string; steps: [kind: string, config: unknown][] };
+export type Objective = { id: string; label: string; theme: string; description: string; rule: string; steps: [kind: string, config: unknown][] };
 
 export type Role = "owner" | "admin" | "editor" | "reader";
 export type Team = {id:string; name:string; role:Role; members:{email:string; role:Role}[]};

@@ -21,7 +21,7 @@ export const PLANNED = "Planned: this becomes a card, it has not run yet.";
 export const MAX_ANSWER_TOKENS = 2000;
 // The bot has one body: tools that move it or change the world take turns, so two runs
 // (a cycle and a build, say) never fight over it. Reading and stopping never wait.
-const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop"]);
+const FREE_TOOLS = new Set(["look_around", "inventory", "say", "stop", "strategy", "fights"]);
 
 export class Agent {
   // Either a fixed client/model, or getConfig() + getClient(provider) to follow the
@@ -101,7 +101,7 @@ export class Agent {
         }
         if (step > limit) break; // several calls in one answer: the limit still holds
         onStep({ kind: "start", step, name: call.function.name, args: call.function.arguments });
-        const result = await this.run(call, { plan, defaults });
+        const result = await this.run(call, { plan, defaults, from: "agent" });
         this.log(`${call.function.name}(${call.function.arguments}) -> ${result}`);
         onStep({ kind: "tool", step, name: call.function.name, args: call.function.arguments, result });
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
@@ -110,7 +110,7 @@ export class Agent {
     return autonomous ? `I stopped after ${limit} steps without finishing the goal.` : "I stopped after too many steps. Can you split the request?";
   }
 
-  async run(call, { plan = false, defaults } = {}) {
+  async run(call, { plan = false, defaults, from = "plan" } = {}) {
     const name = call.function.name;
     const execute = this.executors[name];
     if (!execute) return `Unknown tool ${name}.`;
@@ -124,8 +124,8 @@ export class Agent {
       return `My rules forbid touching ${args.block}.`;
     }
     if (plan) return PLANNED;
-    if (FREE_TOOLS.has(name)) return attempt(execute, args);
-    return this.takeTurn(() => attempt(execute, args));
+    if (FREE_TOOLS.has(name)) return attempt(execute, args, from);
+    return this.takeTurn(() => attempt(execute, args, from));
   }
 
   // One body, one action at a time: runs `action` once the previous ones are done.
@@ -141,9 +141,9 @@ export class Agent {
   }
 }
 
-async function attempt(execute, args) {
+async function attempt(execute, args, from) {
   try {
-    return String(await execute(args));
+    return String(await execute(args, { from }));
   } catch (error) {
     return `Failed: ${error.message}`;
   }

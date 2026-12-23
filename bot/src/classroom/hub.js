@@ -33,11 +33,12 @@ export class Hub {
 
   // ping() resolves true when the Minecraft server answers (pong).
   // state() describes the bot after an action (inventory counts, health...), for the cards' conditions.
-  attach(agent, executors, { ping = async () => true, state = () => ({}) } = {}) {
+  attach(agent, executors, { ping = async () => true, state = () => ({}), enterZone = () => {} } = {}) {
     this.agent = agent;
     this.executors = executors;
     this.ping = ping;
     this.state = state;
+    this.enterZone = enterZone;
     this.emitStatus();
   }
 
@@ -243,9 +244,10 @@ export class Hub {
   }
 
   // Runs one tool directly, like a "!tool {json}" command, and waits for it.
-  async useTool(requester, name, args = {}) {
+  async useTool(requester, name, args = {}, zone = null) {
     const offline = await this.checkPing();
     if (offline) return offline;
+    this.enterZone(zone);
     const result = await this.submit(requester, `!${name} ${JSON.stringify(args)}`, { source: "mcp" });
     return { ok: orderOk(result) && !REFUSED.test(result) && !FAILED.test(result), result, state: this.state() };
   }

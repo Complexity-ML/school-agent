@@ -88,7 +88,7 @@ type Dragged = { zone: true } | { card: string; source?: SourceCard } | { object
 const cardAt = (p: { x: number; y: number }) => ({ x: Math.round(p.x - CARD.width / 2), y: Math.round(p.y - 35) });
 /** Cadre de la zone qu'un objectif crée quand on le lâche dans le vide : une ligne de cartes. */
 const objectiveBox = (o: Catalog["objectives"][number], p: { x: number; y: number }): Box => {
-  const width = 260 * o.steps.length + CARD.width + 48;
+  const width = 260 * (o.steps.length - (o.rule ? 0 : 1)) + CARD.width + 48;
   return { x: Math.round(p.x - width / 2), y: Math.round(p.y - 130), width, height: 262 };
 };
 /** Cadre de la zone qu'une carte crée autour d'elle. */
@@ -109,6 +109,18 @@ export function Editor({ projectId }: { projectId: string }) {
       })
       .catch((e) => setError(String(e)));
   }, [projectId]);
+
+  // Une mise à jour du serveur peut apporter des cartes et des objectifs : la palette les montre sans recharger la page.
+  useEffect(() => {
+    const refresh = () =>
+      api.catalog().then((next) => setCatalog((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)), () => {});
+    const timer = setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     const doc = new CanvasDoc(projectId);
@@ -775,28 +787,35 @@ function Canvas({
                     </Button>)}
                   {source.cards.length>100 && <div className="p-2 text-xs text-muted-foreground">{t("100 résultats maximum. Affinez la recherche.")}</div>}
                 </div>)}
-                {!readonly && catalog.objectives.some((o) => matches(t(o.label))) && (
+                {!readonly && catalog.objectives.some((o) => matches(t(o.label) + " " + t(o.theme))) && (
                   <div className="mb-2">
                     <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR.minecraft }}>{t("Objectifs")}</div>
                     <p className="px-2 pb-1 text-[11px] text-muted-foreground">{t("Une question et son action, à la suite du dernier objectif. Cliquez, ou glissez dans une zone.")}</p>
-                    {catalog.objectives
-                      .filter((o) => matches(t(o.label)))
-                      .map((o) => (
-                        <Button
-                          key={o.id}
-                          variant="ghost"
-                          size="sm"
-                          className="w-full justify-start font-normal"
-                          title={t("{0} Règle : {1}", t(o.description), o.rule)}
-                          onClick={() => addObjective(o, { zone: selectedZone?.id })}
-                          {...draggable({ objective: o }, t(o.label))}
-                        >
-                          <span className="card-icon" style={{ background: FAMILY_COLOR.minecraft }}>
-                            <FlagIcon size={12} color="#fff" />
-                          </span>
-                          <span className="truncate">{t(o.label)}</span>
-                        </Button>
-                      ))}
+                    {[...new Set(catalog.objectives.map((o) => o.theme))].map((theme) => {
+                      const goals = catalog.objectives.filter((o) => o.theme === theme && matches(t(o.label) + " " + t(theme)));
+                      if (!goals.length) return null;
+                      return (
+                        <section key={theme} aria-label={t(theme)} className="mb-1.5">
+                          <h3 className="px-2 pt-1.5 pb-0.5 text-xs font-semibold">{t(theme)}</h3>
+                          {goals.map((o) => (
+                            <Button
+                              key={o.id}
+                              variant="ghost"
+                              size="sm"
+                              className="w-full justify-start font-normal"
+                              title={o.rule ? t("{0} Règle : {1}", t(o.description), o.rule) : t(o.description)}
+                              onClick={() => addObjective(o, { zone: selectedZone?.id })}
+                              {...draggable({ objective: o }, t(o.label))}
+                            >
+                              <span className="card-icon" style={{ background: FAMILY_COLOR.minecraft }}>
+                                <FlagIcon size={12} color="#fff" />
+                              </span>
+                              <span className="truncate">{t(o.label)}</span>
+                            </Button>
+                          ))}
+                        </section>
+                      );
+                    })}
                   </div>
                 )}
                 {catalog.families

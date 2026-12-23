@@ -8,15 +8,32 @@ Built for the [Nebius AI Builder Hackathon](https://nebiusaibuilderhackathon.dev
 
 ## What it does
 
-A plan has three levels, and students see where each one belongs:
+Every decision lives in School Agent, on a card you can read and edit. The bot is a connector: it joins the Minecraft
+server on its port, reports what it senses, and plays what the cards say.
 
 | Level | Who decides | Example |
 | --- | --- | --- |
-| **Cards** | The student. No model, no tokens, fully predictable | Cut 8 logs, craft a pickaxe, build a house |
-| **Agent card** | The model, using only the cards wired to it | "Get ready for the night": it checks the bag, then chooses |
-| **Reflexes** | The bot, in a fraction of a second | Fight back, eat, come up for air, take shelter |
+| **Action cards** | The student. No model, no tokens, fully predictable | Cut 8 logs, craft a pickaxe, build a house |
+| **Strategy cards** | The student. The bot watches the rule all the time and reacts at once | When `zombies >= 3 and blocks >= 4`, play `pillar, fight, rest` |
+| **Agent card** | The model, using only the cards wired to it | Reads why the bot died, then writes a better strategy |
 
-- **Ready-made goals**: wood, stone, house, food, iron, gold, diamonds. Drop one on the canvas and it arrives wired, in its own zone.
+### Bot or agent: what is the difference?
+
+| | Bot with cards | Agent |
+| --- | --- | --- |
+| What it does | Follows the rules it was given | Works out what to do from a goal |
+| When something new happens | Does nothing special: no card covers it | Reads the situation and picks another tool |
+| Speed and cost | A fraction of a second, 0 tokens | A few seconds and some tokens for each decision |
+| Best for | Known, repeated or urgent work | Understanding a failure, planning, adapting |
+
+A plan can hold as many strategies as it needs. Each one applies everywhere or only in its zone, because the danger is
+not the same in a forest and at the bottom of a mine.
+
+They work best together. The cards handle the fight itself, because a zombie does not wait for a model. After a death or
+a hard fight, the **Strategist agent** goal reads the last fights and arms a new strategy, written with the same rules
+and moves as the student's cards. It cannot run code, and the student's cards always come first.
+
+- **Ready-made goals**, sorted by zone: strategy, wood, tools, house, food, iron, gold, diamonds. Drop one on the canvas and it arrives wired, in its own zone.
 - **Sensors in every card**: health, hunger, night, nearby monsters. Any condition can read them.
 - **Live cameras**: first person and behind the bot, in the browser, with its health, hunger and bag.
 - **Shared canvas**: several people can edit the same plan at once.

@@ -27,7 +27,9 @@ student chat ──> agent loop ──> Nebius Token Factory (open model, functi
   runs the tool calls the model returns, and feeds the results back, within a step limit and a token budget.
 - `src/bot/tools.js`: the tools (look around, mine, craft, smelt, build, hunt, explore, take shelter...) as JSON
   schemas, and their Mineflayer implementations.
-- `src/bot/fight.js`, `breath.js`, `survival.js`: the reflexes. `sight.js`, `gallery.js`: fair-play mining.
+- `src/bot/strategy.js`, `tactics.js`: the strategies School Agent sends (a rule and a list of moves), and the moves
+  themselves. The bot has no strategy of its own.
+- `src/bot/fight.js`, `breath.js`, `survival.js`: the reflexes (strike what is in reach, eat, breathe) and the sensors. `sight.js`, `gallery.js`: fair-play mining.
 - `src/agent/config.js`: the agent's cards (name, provider, model, instructions, tools, rules).
 - `src/agent/providers.js`: Nebius Token Factory by default; any OpenAI-compatible API or a
   local Ollama also work. Keys stay in the server's environment.

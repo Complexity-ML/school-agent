@@ -93,9 +93,9 @@ export function buildMcpServer(hub, { stopMoving } = {}) {
       title: "Use one tool",
       description:
         "Run one of the bot's tools directly (no model), with its arguments, and wait for the result. The tools and their arguments are those of get_agent's availableTools.",
-      inputSchema: { tool: z.string().min(1).max(40), args: z.record(z.string(), z.unknown()).optional() },
+      inputSchema: { tool: z.string().min(1).max(40), args: z.record(z.string(), z.unknown()).optional(), zone: z.string().max(80).optional() },
     },
-    async ({ tool, args }) => outcome(await hub.useTool(MCP_USER, tool, args ?? {})),
+    async ({ tool, args, zone }) => outcome(await hub.useTool(MCP_USER, tool, args ?? {}, zone)),
   );
 
   server.registerTool(

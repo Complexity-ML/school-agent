@@ -10,6 +10,8 @@ import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
 import { botState, closeStrayWindows, fixOreSpeeds, serverReady, startReflexes, startUpkeep, steadyTool } from "./bot/survival.js";
+import { Strategies } from "./bot/strategy.js";
+import { SENSORS } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
@@ -36,6 +38,9 @@ const panelPort = Number(env.PANEL_PORT ?? 3000);
 const homes = new HomeStore(env.HOME_FILE ?? fileURLToPath(new URL("../agents/home.json", import.meta.url)));
 const store = new ConfigStore(env.AGENT_FILE ?? fileURLToPath(new URL("../agents/current.json", import.meta.url)));
 const getClient = makeClientFactory(env);
+
+// Sent by School Agent; kept through a reconnection.
+const strategies = new Strategies(SENSORS);
 
 const RECONNECT_MS = Number(env.RECONNECT_MS ?? 5000);
 let bot = null; // the current connection; replaced after each reconnect
@@ -90,6 +95,7 @@ function connect() {
       get: (name) => homes.get()?.finds?.[name],
       forget: (name) => homes.set({ ...homes.get(), finds: { ...homes.get()?.finds, [name]: undefined } }),
     };
+    bot.strategies = strategies;
     fixOreSpeeds(bot.registry);
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
@@ -122,6 +128,7 @@ function connect() {
       onProgress: (p) => hub.setProgress(p),
       shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
       home: homes,
+      strategies,
     });
     startReflexes(bot, { getConfig: () => store.get(), report: (text) => hub.reflex(text) });
     const agent = new Agent({
@@ -130,12 +137,14 @@ function connect() {
       executors,
       log: (line) => console.log(`  ${line}`),
     });
-    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, hide: executors.take_shelter, report: (text) => hub.reflex(text) }));
+    release.push(startUpkeep(bot, { agent, reinforce: executors.reinforce_home, play: executors.take_shelter, report: (text) => hub.reflex(text) }));
     hub.attach(agent, executors, {
       ping: () => serverReady(bot),
+      enterZone: (zone) => (strategies.zone = zone),
       state: () => ({
         ...botState(bot),
         fairPlay: fairPlay(),
+        strategies: strategies.state(),
         explored: homes.get()?.explored?.reached.length ?? 0,
         home: { ...homeState(homes.get()), ...countDecor(homes.get(), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name) },
       }),

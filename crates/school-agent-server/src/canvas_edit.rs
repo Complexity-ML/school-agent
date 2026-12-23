@@ -509,9 +509,20 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str, pl
     let is_trigger = |c: &Value| school_agent_core::catalog::find(c["kind"].as_str().unwrap_or("")).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger);
     let mut changes = Vec::new();
 
-    // Objectif prioritaire (l'abri) : il s'insère juste après la tête du cycle, la carte que le
+    // Objectif prioritaire (une stratégie) : il s'insère juste après la tête du cycle, la carte que le
     // déclencheur lance. Les fils qui partaient de cette tête repartent de l'objectif.
-    let head = o.first.then(|| wires.values().find(|w| cards.get(w["source"].as_str().unwrap_or("")).is_some_and(&is_trigger))).flatten().and_then(|w| w["target"].as_str()).map(str::to_string);
+    let head = o.first.then(|| wires.values().find(|w| cards.get(w["source"].as_str().unwrap_or("")).is_some_and(&is_trigger))).flatten().and_then(|w| w["target"].as_str()).map(|start| {
+        // Après les stratégies déjà posées : la première posée reste la première à s'appliquer.
+        let mut head = start.to_string();
+        let mut seen = HashSet::from([head.clone()]);
+        while let Some(next) = wires.values().filter(|w| w["source"] == json!(head)).filter_map(|w| w["target"].as_str()).find(|t| cards.get(*t).is_some_and(|c| c["kind"] == "mc_strategy")) {
+            if !seen.insert(next.to_string()) {
+                break;
+            }
+            head = next.to_string();
+        }
+        head
+    });
     let mut detached: Vec<(String, String)> = Vec::new();
     if let Some(head) = &head {
         for (id, w) in wires.iter().filter(|(_, w)| w["source"] == json!(head) && w["sourcePort"] == "out") {
@@ -575,23 +586,41 @@ pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str, pl
     };
 
     let i = here.unwrap_or_else(|| frame_for(&mut frames, o.theme, chosen));
-    let at = frames[i].row(o.steps.len() + 1);
+    let asks = !o.rule.is_empty();
+    let at = frames[i].row(o.steps.len() + usize::from(asks));
     let zone = frames[i].id.clone();
-    let cond = new_id("c");
-    add(Collection::Cards, &cond, card("condition", o.label, at[0], &zone, json!({ "rule": o.rule })));
-    for from in &previous {
-        add(Collection::Wires, &new_id("w"), wire(from, &cond, "in"));
+    let mut last = previous;
+    let mut done: Option<(String, String)> = None; // objectif déjà atteint : la suite du cycle
+    let mut places = at.into_iter();
+    if asks {
+        let cond = new_id("c");
+        add(Collection::Cards, &cond, card("condition", o.label, places.next().ok_or("Place absente")?, &zone, json!({ "rule": o.rule })));
+        for from in &last {
+            add(Collection::Wires, &new_id("w"), wire(from, &cond, "in"));
+        }
+        last = vec![(cond.clone(), "yes".into())];
+        done = Some((cond, "no".into()));
     }
-    let mut last = (cond.clone(), "yes".to_string());
-    for ((kind, config), at) in o.steps.iter().zip(&at[1..]) {
+    let name = |kind: &str, config: &Value| school_agent_core::objectives::step_label(kind, config).map_or_else(|| label(kind).map(|l| l.to_string()), |l| Ok(l.to_string()));
+    for ((kind, config), at) in o.steps.iter().zip(places) {
         let id = new_id("c");
-        add(Collection::Cards, &id, card(kind, &label(kind)?, *at, &zone, config.clone()));
-        add(Collection::Wires, &new_id("w"), wire(&last, &id, "in"));
-        last = (id, "out".into());
+        add(Collection::Cards, &id, card(kind, &name(kind, config)?, at, &zone, config.clone()));
+        for from in &last {
+            add(Collection::Wires, &new_id("w"), wire(from, &id, "in"));
+        }
+        last = vec![(id, "out".into())];
+    }
+    // Les outils de l'agent, sous lui.
+    if let (false, Some((agent, _))) = (o.tools.is_empty(), last.first().cloned()) {
+        for ((kind, config), at) in o.tools.iter().zip(frames[i].row(o.tools.len())) {
+            let id = new_id("c");
+            add(Collection::Cards, &id, card(kind, &name(kind, config)?, at, &zone, config.clone()));
+            add(Collection::Wires, &new_id("w"), wire(&(id, "tool".into()), &agent, school_agent_core::wires::TOOLS_PORT));
+        }
     }
     // Après l'objectif prioritaire, atteint ou non, le cycle reprend où il allait.
     for (target, port) in &detached {
-        for from in [&(cond.clone(), "no".to_string()), &last] {
+        for from in done.iter().chain(&last) {
             add(Collection::Wires, &new_id("w"), wire(from, target, port));
         }
     }
@@ -703,20 +732,20 @@ mod objective_tests {
     }
 
     #[test]
-    fn the_shelter_goes_first_right_after_the_cycle_head() {
+    fn strategies_go_first_in_the_order_they_were_added() {
         let doc = Doc::new();
-        add_objective(&doc, false, &palette(), "wood", Place::Theme).unwrap();
-        add_objective(&doc, false, &palette(), "shelter", Place::Theme).unwrap();
-        let [cards, _, wires] = read(&doc);
+        for o in ["wood", "creeper", "zombies"] {
+            add_objective(&doc, false, &palette(), o, Place::Theme).unwrap();
+        }
+        let [cards, zones, wires] = read(&doc);
         let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
         let wood = cards.values().find(|c| c["config"]["rule"] == "input.inventory.log < 8").unwrap();
-        let danger = cards.values().find(|c| c["config"]["rule"] == "input.sensors.danger == true").unwrap();
-        let shelter = cards.values().find(|c| c["kind"] == "mc_take_shelter").unwrap();
+        let strategy = |label: &str| cards.values().find(|c| c["label"] == label).unwrap();
+        let (creeper, zombies) = (strategy("Creeper : prendre ses distances"), strategy("Horde de zombies : pilier"));
         let wired = |a: &Value, port: &str, b: &Value| wires.values().any(|w| w["source"] == a["id"] && w["sourcePort"] == port && w["target"] == b["id"]);
-        assert!(wired(look, "out", danger), "l'observation mène d'abord à l'abri");
-        assert!(!wired(look, "out", wood), "plus directement au bois");
-        assert!(wired(danger, "no", wood), "pas de danger : on va au bois");
-        assert!(wired(shelter, "out", wood), "à l'abri jusqu'au matin, puis le bois");
+        assert!(wired(look, "out", creeper) && wired(creeper, "out", zombies) && wired(zombies, "out", wood), "observer, stratégies, puis le bois");
+        assert!(!wired(look, "out", wood) && !wired(creeper, "out", wood), "un seul chemin");
+        assert!(zones.values().any(|z| z["label"] == "Stratégie"));
 
         // Un objectif ordinaire ajouté ensuite se branche toujours à la fin.
         add_objective(&doc, false, &palette(), "planks", Place::Theme).unwrap();
@@ -726,16 +755,40 @@ mod objective_tests {
     }
 
     #[test]
+    fn the_whole_defense_comes_in_one_go_and_the_plan_continues_after_it() {
+        let doc = Doc::new();
+        for o in ["defense", "wood"] {
+            add_objective(&doc, false, &palette(), o, Place::Theme).unwrap();
+        }
+        let [cards, _, wires] = read(&doc);
+        assert_eq!(cards.values().filter(|c| c["kind"] == "mc_strategy").count(), 6);
+        let last = cards.values().find(|c| c["label"] == "Nuit loin de la maison : rentrer").unwrap();
+        let wood = cards.values().find(|c| c["kind"] == "condition").unwrap();
+        assert!(wires.values().any(|w| w["source"] == last["id"] && w["target"] == wood["id"]));
+        assert!(crate::snapshot::ping(&crate::snapshot::canvas(&doc)).ok, "tout le plan répond");
+    }
+
+    #[test]
+    fn the_strategist_gets_its_tools() {
+        let doc = Doc::new();
+        add_objective(&doc, false, &palette(), "strategist", Place::Theme).unwrap();
+        let [cards, _, wires] = read(&doc);
+        let agent = cards.values().find(|c| c["kind"] == "agent_goal").unwrap();
+        let tools: HashSet<&str> = wires.values().filter(|w| w["target"] == agent["id"] && w["targetPort"] == school_agent_core::wires::TOOLS_PORT).map(|w| cards[w["source"].as_str().unwrap()]["kind"].as_str().unwrap()).collect();
+        assert_eq!(tools, HashSet::from(["mc_fights", "mc_strategy"]));
+    }
+
+    #[test]
     fn a_whole_plan_reads_left_to_right_without_overlap() {
         let doc = Doc::new();
-        for o in ["wood", "planks", "wooden_pickaxe", "stone", "home", "shelter", "eat"] {
+        for o in ["wood", "planks", "wooden_pickaxe", "stone", "home", "eat", "zombies"] {
             add_objective(&doc, false, &palette(), o, Place::Theme).unwrap();
         }
         let [cards, zones, _] = read(&doc);
         let n = |v: &Value, k: &str| v[k].as_f64().unwrap();
         let mut left_to_right: Vec<&Value> = zones.values().collect();
         left_to_right.sort_by(|a, b| n(a, "x").total_cmp(&n(b, "x")));
-        assert_eq!(left_to_right.iter().map(|z| z["label"].as_str().unwrap()).collect::<Vec<_>>(), ["Départ et sécurité", "Bois", "Outils", "Maison"]);
+        assert_eq!(left_to_right.iter().map(|z| z["label"].as_str().unwrap()).collect::<Vec<_>>(), ["Départ et sécurité", "Bois", "Outils", "Maison", "Stratégie"]);
         assert!(left_to_right.windows(2).all(|z| n(z[0], "x") + n(z[0], "width") < n(z[1], "x")), "pas de chevauchement");
         for c in cards.values() {
             let z = zones.get(c["zoneId"].as_str().unwrap()).unwrap();

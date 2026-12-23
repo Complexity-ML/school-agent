@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Vec3 } from "vec3";
-import { reaches, recoverMs, tacticFor, towerHeight } from "../src/bot/fight.js";
+import { reaches, recoverMs, towerHeight } from "../src/bot/fight.js";
 import { canGoOut, outmatched, tooFarTonight } from "../src/bot/survival.js";
 
 const foe = (name, x = 2) => ({ name, type: "hostile", position: new Vec3(x, 64, 0), width: 0.6, height: 1.95 });
@@ -19,14 +19,6 @@ test("each weapon gets the time to recover", () => {
   assert.equal(recoverMs({ name: "stone_sword" }), 650);
   assert.equal(recoverMs({ name: "stone_axe" }), 1250);
   assert.equal(recoverMs(undefined), 500);
-});
-
-test("what it builds depends on who attacks", () => {
-  assert.equal(tacticFor([foe("zombie"), foe("husk")], 4), "tower");
-  assert.equal(tacticFor([foe("zombie"), foe("skeleton")], 12), "hut");
-  assert.equal(tacticFor([foe("spider")], 12), "hut");
-  assert.equal(tacticFor([foe("creeper"), foe("zombie")], 64), "run");
-  assert.equal(tacticFor([foe("zombie")], 2), "run", "nothing to build with");
 });
 
 test("the pillar is three blocks above the ground around it, and needs room above", () => {

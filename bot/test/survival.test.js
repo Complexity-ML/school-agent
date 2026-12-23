@@ -142,7 +142,7 @@ test("a teleport now and then is not a pushback", async () => {
 });
 
 test("a block cell the bot partly stands in counts as occupied", async () => {
-  const { occupies } = await import("../src/bot/tools.js");
+  const { occupies } = await import("../src/bot/place.js");
   const feet = new Vec3(18.2, 68, 24.8); // its box reaches into z = 25
   assert.ok(occupies(feet, new Vec3(18, 68, 25)));
   assert.ok(occupies(feet, new Vec3(18, 69, 25)), "head height too");
@@ -165,6 +165,17 @@ test("sensors: night, nearest enemy and danger, read without acting", async () =
   const { sensors } = await import("../src/bot/survival.js");
   const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 6000 }, entities: {} };
   assert.deepEqual(sensors(bot), {
+    monsters: 0,
+    zombies: 0,
+    archers: 0,
+    spiders: 0,
+    creepers: 0,
+    creeperDistance: 999,
+    armed: false,
+    blocks: 0,
+    sheltered: false,
+    homeDistance: 999,
+    farTonight: false,
     night: false,
     time: 6000,
     enemy: "none",
@@ -216,32 +227,36 @@ test("sensors: hunger, wounds, home", async () => {
   assert.equal(s.atHome, true);
 });
 
-test("alarm: only monsters stronger than the bot interrupt an action", async () => {
+const armed = async (...list) => {
+  const { Strategies } = await import("../src/bot/strategy.js");
+  const { SENSORS } = await import("../src/bot/survival.js");
+  const strategies = new Strategies(SENSORS);
+  for (const s of list) strategies.arm(s);
+  return strategies;
+};
+
+test("alarm: only a strategy sent by School Agent interrupts an action", async () => {
   const { alarm } = await import("../src/bot/survival.js");
-  const bot = { entity: { position: new Vec3(0, 64, 0) }, time: { timeOfDay: 18000 }, entities: {}, health: 20 };
-  assert.equal(alarm(bot), null, "night alone does not stop a harvest");
-  bot.entities[1] = { name: "skeleton", type: "hostile", position: new Vec3(10, 64, 0) };
-  assert.equal(alarm(bot), null, "10 blocks away: keep going");
-  bot.entities[1].position = new Vec3(4, 64, 0);
-  assert.match(alarm(bot), /stronger than me/, "bare hands against an archer");
-  bot.inventory = { items: () => [{ name: "stone_sword" }] };
-  assert.equal(alarm(bot), null, "one skeleton, sword in hand: the reflexes deal with it");
-  bot.health = 5;
-  assert.match(alarm(bot), /stronger than me \(skeleton at 4 blocks, health 5/);
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, entities: { 1: { name: "warden", type: "hostile", position: new Vec3(3, 64, 0) } }, health: 20 };
+  assert.equal(alarm(bot), null, "no strategy: the bot does not decide");
+  bot.strategies = await armed({ when: "danger == true", moves: "flee" });
+  assert.match(alarm(bot), /my strategy applies \(danger == true\)/);
+  bot.strategies.current = bot.strategies.all[0];
+  assert.equal(alarm(bot), null, "already playing it");
 });
 
 test("an alarm stops a trip and the movement sensor says so", async () => {
   const { sensors, Alarmed } = await import("../src/bot/survival.js");
   const bot = {
     entity: { position: new Vec3(0, 64, 0) },
-    time: { timeOfDay: 1000 },
     entities: {},
     health: 20,
+    strategies: await armed({ when: "monsters >= 1", moves: "flee" }),
     pathfinder: { setGoal: () => {}, goto: () => new Promise(() => {}) },
   };
   const trip = travel(bot, {}, "the tree", 5000);
   setTimeout(() => (bot.entities[1] = { name: "warden", type: "hostile", position: new Vec3(3, 64, 0) }), 50);
-  await assert.rejects(trip, (e) => e instanceof Alarmed && /warden at 3 blocks/.test(e.message));
+  await assert.rejects(trip, (e) => e instanceof Alarmed && /monsters >= 1/.test(e.message));
   assert.equal(sensors(bot).move, "interrupted");
 });
 
@@ -330,12 +345,18 @@ test("digs with the right tool in hand, feet on the ground, whatever the walk le
   assert.deepEqual(events, ["stone_pickaxe, on the ground: true"]);
 });
 
-test("a bot with no order running hides at once from stronger monsters", async () => {
+test("a bot with no order running plays at once the strategy that applies", async () => {
   const { startUpkeep } = await import("../src/bot/survival.js");
-  const bot = { entity: { position: new Vec3(0, 64, 0) }, health: 12, inventory: { items: () => [] }, entities: {} };
+  const bot = {
+    entity: { position: new Vec3(0, 64, 0) },
+    health: 12,
+    inventory: { items: () => [] },
+    entities: {},
+    strategies: await armed({ when: "zombies >= 1", moves: "flee" }),
+  };
   let hidden = 0;
   const agent = { idle: true, takeTurn: async (action) => action() };
-  const stop = startUpkeep(bot, { agent, reinforce: async () => null, hide: async () => ++hidden });
+  const stop = startUpkeep(bot, { agent, reinforce: async () => null, play: async () => ++hidden });
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(hidden, 0, "nothing around");
   bot.entities[1] = { name: "zombie", type: "hostile", position: new Vec3(2, 64, 0) };
@@ -375,7 +396,6 @@ test("too weak for the night: it stays in when its house is near, and works by d
   const at = new Vec3(0, 64, 0);
   const bot = { entity: { position: at }, entities: {}, health: 4, time: { timeOfDay: 18000 }, home: () => ({ origin: at, width: 5, depth: 5 }) };
   assert.equal(outmatched(bot), true);
-  assert.match(alarm(bot), /too weak for the night/);
   bot.time.timeOfDay = 1000;
   assert.equal(outmatched(bot), false, "by day it goes and finds food");
   bot.time.timeOfDay = 18000;

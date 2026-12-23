@@ -17,23 +17,11 @@ export function reaches(bot, foe) {
   const near = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
   const nearest = new Vec3(near(eyes.x, x - half, x + half), near(eyes.y, y, y + height), near(eyes.z, z - half, z + half));
   if (eyes.distanceTo(nearest) > REACH) return false;
-  return [0.9, 0.5].some((part) => {
+  return [0.9, 0.5, 0.1].some((part) => {
     const way = new Vec3(x, y + height * part, z).minus(eyes);
     const far = way.norm();
     return !bot.world?.raycast?.(eyes, way.scaled(1 / far), Math.max(0, far - half), (block) => block.boundingBox === "block");
   });
-}
-
-// What to build against these monsters. Walkers cannot touch a bot three blocks up, and it can hit them:
-// a pillar. Arrows and climbers need cover all around. A creeper blows both up: run.
-const WALKERS = new Set(["zombie", "husk", "drowned", "zombie_villager"]);
-export const TOWER_BLOCKS = 4;
-export const HUT_BLOCKS = 6;
-export function tacticFor(foes, blocks) {
-  if (!foes.length) return blocks >= HUT_BLOCKS ? "hut" : "none";
-  if (foes.some((f) => f.name === "creeper")) return "run";
-  if (foes.every((f) => WALKERS.has(f.name)) && blocks >= TOWER_BLOCKS) return "tower";
-  return blocks >= HUT_BLOCKS ? "hut" : "run";
 }
 
 export const climbs = (foe) => foe.name.endsWith("spider");
