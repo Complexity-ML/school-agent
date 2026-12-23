@@ -218,6 +218,12 @@ async fn due(s: &AppState) -> anyhow::Result<()> {
             .await?
             .rows_affected()
             == 1;
+        // Un horaire ne double pas sa propre partie : tant que le run précédent de cette carte
+        // tourne (un cycle de survie plus long que l'intervalle), le créneau est sauté.
+        if taken && crate::db::trigger_running(&s.db, project, &card).await? {
+            tracing::info!(%project, card, "horaire sauté : le run précédent tourne encore");
+            continue;
+        }
         if taken {
             let payload = json!({ "heure": next.with_timezone(&zone(r.get("tz")).unwrap_or(chrono_tz::Europe::Paris)).to_rfc3339() });
             if let Err(e) = launch(s, project, &card, payload, false).await {

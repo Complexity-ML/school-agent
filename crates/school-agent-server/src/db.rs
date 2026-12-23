@@ -62,6 +62,18 @@ pub async fn running_runs(db: &PgPool, project: Uuid, zone: Option<&str>) -> Res
     .await
 }
 
+/// Un run parti de cette carte déclencheur tourne encore. Au-delà d'une heure, un run resté
+/// « running » (serveur coupé en route) ne bloque plus son horaire.
+pub async fn trigger_running(db: &PgPool, project: Uuid, card: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM runs WHERE project_id = $1 AND trigger_card = $2 AND status = 'running' AND started_at > now() - interval '1 hour')",
+    )
+    .bind(project)
+    .bind(card)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn run_workflow(db: &PgPool, project: Uuid, run: Uuid) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar("SELECT workflow_id FROM runs WHERE project_id = $1 AND id = $2").bind(project).bind(run).fetch_optional(db).await
 }
