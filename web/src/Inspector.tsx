@@ -438,9 +438,10 @@ export function ZoneInspector({
   const quota = zoneQuota(zone, members);
   const setQuota = (value: number) => {
     if (!quota) return;
-    const change = quotaPatch(zone, quota, value);
+    const change = quotaPatch(zone, quota, value, members);
     cd.transact(() => {
       cd.patchCard(quota.card.id, change.card);
+      for (const o of change.others) cd.patchCard(o.id, o.change);
       patch(change.zone);
     });
   };
@@ -471,7 +472,7 @@ export function ZoneInspector({
             <span className="text-xs text-muted-foreground">Le bot agit tant qu'il en a moins.</span>
           </div>
           <div className="flex items-center gap-1">
-            <Button size="icon" variant="outline" className="size-7" aria-label="Diminuer le quota" disabled={quota.value <= 1} onClick={() => setQuota(quota.value - 1)}>
+            <Button size="icon" variant="outline" className="size-7" aria-label="Diminuer le quota" disabled={quota.value <= (quota.path === "input.home.width" ? 3 : 1)} onClick={() => setQuota(quota.value - 1)}>
               −
             </Button>
             <span className="min-w-8 text-center font-semibold tabular-nums">{quota.value}</span>

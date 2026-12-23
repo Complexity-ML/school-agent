@@ -56,12 +56,16 @@ export function zoneQuota(zone: Zone, cards: CardInstance[]) {
   return undefined;
 }
 
-/** Nouvelles valeurs pour passer le quota à `value` : règle de la Condition et libellés. */
-export function quotaPatch(zone: Zone, quota: NonNullable<ReturnType<typeof zoneQuota>>, value: number) {
-  const n = Math.max(1, Math.min(999, Math.round(value)));
-  const swap = (text: string) => text.replace(new RegExp(`\\b${quota.value}\\b`), String(n));
+/** Nouvelles valeurs pour passer le quota à `value` : règle de la Condition, libellés, et pour la maison
+ *  (`input.home.width < N`) la largeur et la profondeur de la carte « Construire / agrandir la maison ». */
+export function quotaPatch(zone: Zone, quota: NonNullable<ReturnType<typeof zoneQuota>>, value: number, cards: CardInstance[] = []) {
+  const home = quota.path === "input.home.width";
+  const n = home ? Math.max(3, Math.min(15, Math.round(value))) : Math.max(1, Math.min(999, Math.round(value)));
+  const swap = (text: string) => text.replace(new RegExp(`\\b${quota.value}\\b`, "g"), String(n));
+  const builds = home ? cards.filter((c) => c.zoneId === zone.id && c.kind === "mc_build_home") : [];
   return {
     card: { label: swap(quota.card.label), config: { ...quota.card.config, rule: `${quota.path} < ${n}` } },
     zone: { label: swap(zone.label) },
+    others: builds.map((c) => ({ id: c.id, change: { config: { ...c.config, width: n, depth: n } } })),
   };
 }

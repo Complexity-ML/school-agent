@@ -228,6 +228,17 @@ pub fn catalog() -> Vec<CardKind> {
         card("mc_build_plan", Minecraft, "Construire un plan", "Le bot construit le plan en couches de texte, 2 blocs devant lui.", "pencil",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![field("plan", "Plan", ConfigFieldKind::LongText, json!("legend: P=oak_planks .=air\nlayer 1:\nPPP\nP.P\nPPP"))], free, false),
+        card("mc_build_home", Minecraft, "Construire / agrandir la maison", "Le bot construit sa maison, toujours au même endroit : murs, porte, toit. Il pose ce que ses blocs permettent et termine aux passages suivants ; plus grande, il l'agrandit sur place.", "pencil",
+             vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
+             vec![
+                 field("width", "Largeur (3 à 15)", ConfigFieldKind::Number, json!(5)),
+                 field("depth", "Profondeur (3 à 15)", ConfigFieldKind::Number, json!(5)),
+                 field("height", "Hauteur des murs (2 à 6)", ConfigFieldKind::Number, json!(2)),
+                 field("material", "Matériau", select(vec![
+                     opt("oak_planks", "Planches de chêne", None, None),
+                     opt("cobblestone", "Pierre taillée", None, None),
+                 ]), json!("oak_planks")),
+             ], free, false),
         card("mc_say", Minecraft, "Parler", "Le bot écrit un message dans le chat du jeu.", "out",
              vec![port("in", "Départ", Event)], vec![port("out", "Résultat", Event)],
              vec![field("message", "Message", ConfigFieldKind::Text, json!("Bonjour !"))], free, false),

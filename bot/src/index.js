@@ -13,6 +13,7 @@ import { makeClientFactory } from "./agent/providers.js";
 import { botState, serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
+import { HomeStore, homeState } from "./bot/home.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
 const env = process.env;
@@ -23,6 +24,8 @@ const viewerPort = Number(env.VIEWER_PORT ?? 3007); // first-person camera
 const thirdPersonPort = Number(env.VIEWER_THIRD_PERSON_PORT ?? 3008); // camera behind the bot
 const panelPort = Number(env.PANEL_PORT ?? 3000);
 
+// Where the house stands survives a restart (gitignored, like the agent file).
+const homes = new HomeStore(env.HOME_FILE ?? fileURLToPath(new URL("../agents/home.json", import.meta.url)));
 const store = new ConfigStore(env.AGENT_FILE ?? fileURLToPath(new URL("../agents/current.json", import.meta.url)));
 const gate = new ApprovalGate({ teacher }); // the teacher approves from the panel, or in the game chat
 const getClient = makeClientFactory(env);
@@ -80,6 +83,7 @@ function connect() {
     const executors = makeExecutors(bot, {
       onProgress: (p) => hub.setProgress(p),
       shouldStop: () => Boolean(hub.run?.controller.signal.aborted) || hub.stopRequested,
+      home: homes,
     });
     startReflexes(bot, { getConfig: () => store.get(), report: (text) => hub.reflex(text) });
     const agent = new Agent({
@@ -89,7 +93,7 @@ function connect() {
       gate,
       log: (line) => console.log(`  ${line}`),
     });
-    hub.attach(agent, executors, { ping: () => serverReady(bot), state: () => botState(bot) });
+    hub.attach(agent, executors, { ping: () => serverReady(bot), state: () => ({ ...botState(bot), home: homeState(homes.get()) }) });
     const health = startHealth({ bot, env, getConfig: () => store.get(), viewerPort, panelPort, onUpdate: (h) => hub.setHealth(h) });
     release.push(health.stop);
     console.log(`Connected as ${bot.username}.`);

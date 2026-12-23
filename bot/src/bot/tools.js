@@ -1,7 +1,8 @@
 // The actions the model can call, described in the OpenAI function-calling format
 // that Nebius Token Factory accepts, and their Mineflayer implementations.
 import pathfinderPkg from "mineflayer-pathfinder";
-import { PLAN_FORMAT, buildOrder, parsePlan } from "./plans.js";
+import { Vec3 } from "vec3";
+import { HOME_LIMITS, PLAN_FORMAT, buildOrder, homePlan, parsePlan } from "./plans.js";
 import { chatLine } from "./chat.js";
 import { collectDrops, craft, digBlock, eat, equipFor, gainedSince, hostilesNear, inventoryCounts, placeWithRoom, travel, waitFor } from "./survival.js";
 
@@ -34,6 +35,17 @@ export const TOOL_DEFINITIONS = [
   ),
   fn("eat", "Eat the best food in the inventory."),
   fn(
+    "build_home",
+    "Build or grow the bot's own house, always at the same place: walls around a width x depth floor, a door, a flat roof. Places what the materials allow; call again later to finish or to make it bigger.",
+    {
+      width: { type: "integer", minimum: HOME_LIMITS.width[0], maximum: HOME_LIMITS.width[1] },
+      depth: { type: "integer", minimum: HOME_LIMITS.depth[0], maximum: HOME_LIMITS.depth[1] },
+      height: { type: "integer", minimum: HOME_LIMITS.height[0], maximum: HOME_LIMITS.height[1], description: "Wall height." },
+      material: { type: "string", description: "Block, e.g. oak_planks or cobblestone." },
+    },
+    ["width", "depth"],
+  ),
+  fn(
     "build_plan",
     `Build a structure from a plan written in text layers, starting 2 blocks in front of the bot. Layer 1 is the ground; each line goes one block further, each character one block to the right; "." is air. Example:\n${PLAN_FORMAT}`,
     { plan: { type: "string", description: "The plan, in the text layer format." } },
@@ -54,7 +66,8 @@ const RADIUS = 32;
 
 // options.onProgress({ done, total, block }) reports building progress;
 // options.shouldStop() is checked between blocks.
-export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => false } = {}) {
+// options.home: a HomeStore, where the house stands (build_home).
+export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => false, home = null } = {}) {
   const player = (name) => {
     const entity = bot.players[name]?.entity;
     if (!entity) throw new Error(`I can't see ${name}.`);
@@ -71,6 +84,41 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       .items()
       .filter((i) => i.name === name)
       .reduce((n, i) => n + i.count, 0);
+
+  // Places `blocks` from `origin`: bottom layer first, far side first. Cells in `clear` are dug out
+  // first. With `partial`, runs out of materials quietly and reports how many are missing.
+  async function buildAt(origin, blocks, { clear = [], partial = false } = {}) {
+    const creative = bot.game?.gameMode === "creative";
+    let placed = 0;
+    let missing = 0;
+    const skipped = [];
+    for (const c of clear) {
+      if (shouldStop()) return { placed, total: blocks.length, skipped, missing, stopped: true };
+      const here = bot.blockAt(origin.offset(c.x, c.y, c.z));
+      if (here && here.boundingBox !== "empty" && here.diggable) await digBlock(bot, here).catch(() => skipped.push(`air at layer ${c.y + 1}`));
+    }
+    const order = buildOrder(blocks);
+    for (const [i, b] of order.entries()) {
+      if (shouldStop()) return { placed, total: order.length, skipped, missing, stopped: true };
+      const pos = origin.offset(b.x, b.y, b.z);
+      onProgress({ done: i, total: order.length, block: b.block });
+      const here = bot.blockAt(pos);
+      if (here?.name === b.block) continue;
+      if (partial && !creative && !countItem(b.block)) {
+        missing++;
+        continue;
+      }
+      try {
+        if (here && here.name !== "air" && here.boundingBox !== "empty") await digBlock(bot, here);
+        await placeAt(bot, pos, b.block, creative);
+        placed++;
+      } catch {
+        skipped.push(`${b.block} at layer ${b.y + 1}`);
+      }
+    }
+    onProgress({ done: order.length, total: order.length });
+    return { placed, total: order.length, skipped, missing, done: !missing && !skipped.length };
+  }
 
   return {
     look_around() {
@@ -188,28 +236,42 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
         if (missing.length) throw new Error(`To build this plan I'm missing: ${missing.join(", ")}.`);
       }
       const origin = frontOrigin(bot);
-      const order = buildOrder(parsed.blocks);
-      let placed = 0;
-      const skipped = [];
-      for (const [i, b] of order.entries()) {
-        if (shouldStop()) return `Stopped after placing ${placed} of ${order.length} blocks.`;
-        const pos = origin.offset(b.x, b.y, b.z);
-        onProgress({ done: i, total: order.length, block: b.block });
-        const here = bot.blockAt(pos);
-        if (here?.name === b.block) continue;
-        try {
-          if (here && here.name !== "air" && here.boundingBox !== "empty") await digBlock(bot, here);
-          await placeAt(bot, pos, b.block, creative);
-          placed++;
-        } catch {
-          skipped.push(`${b.block} at layer ${b.y + 1}`);
-        }
-      }
-      onProgress({ done: order.length, total: order.length });
+      const { placed, total, skipped, stopped } = await buildAt(origin, parsed.blocks);
       const size = `${parsed.size.x}x${parsed.size.z}, ${parsed.size.y} high`;
+      if (stopped) return `Stopped after placing ${placed} of ${total} blocks.`;
       return skipped.length
-        ? `Built ${placed} of ${order.length} blocks (${size}). Could not place ${skipped.length}: ${skipped.slice(0, 5).join("; ")}.`
+        ? `Built ${placed} of ${total} blocks (${size}). Could not place ${skipped.length}: ${skipped.slice(0, 5).join("; ")}.`
         : `Built the plan: ${placed} blocks placed (${size}).`;
+    },
+
+    // The bot's own house, always at the same place: each call places what the materials allow
+    // and the next call carries on, so the house grows as the bot gathers.
+    async build_home({ width = 5, depth = 5, height = 2, material = "oak_planks" }) {
+      material = String(material)
+        .toLowerCase()
+        .replace(/^minecraft:/, "");
+      if (!bot.registry.blocksByName[material] || !bot.registry.itemsByName[material]) throw new Error(`I don't know the block ${material}.`);
+      const plan = homePlan({ width, depth, height, material });
+      const size = `${plan.size.x}x${plan.size.z}, walls ${plan.size.y - 1} high`;
+      const saved = home?.get();
+      let origin = saved?.origin ? new Vec3(saved.origin.x, saved.origin.y, saved.origin.z) : frontOrigin(bot);
+      // Anchored once, on the ground rather than at the bot's feet (it may stand on a bump). Never again:
+      // the house's own foundation would then count as missing ground and sink it one block per pass.
+      if (!saved?.grounded) {
+        origin = new Vec3(origin.x, groundLevel(bot, origin, plan.size, material), origin.z);
+        home?.set({ origin: { x: origin.x, y: origin.y, z: origin.z }, grounded: true, built: saved?.built ?? null });
+      }
+      const blocks = [...foundation(bot, origin, plan.size, material), ...plan.blocks];
+      const { placed, total, skipped, missing, stopped, done } = await buildAt(origin, blocks, { clear: plan.clear, partial: true });
+      if (done) {
+        home?.set({ ...home.get(), built: { width: plan.size.x, depth: plan.size.z, height: plan.size.y - 1, material } });
+        return `My house is ${size} at ${origin}.${placed ? ` I placed ${placed} blocks.` : ""}`;
+      }
+      if (stopped) return `Stopped after placing ${placed} blocks of my house.`;
+      const left = [missing && `${missing} more ${material}`, skipped.length && `${skipped.length} blocks I could not place`].filter(Boolean).join(" and ");
+      // Waiting for blocks is not a failure: the next pass carries on once the bot has gathered more.
+      if (!placed && missing) return `House ${size}: waiting for ${material}, ${missing} still to place.`;
+      return `House ${size}: ${total - missing - skipped.length} of ${total} blocks in place (${placed} just now); still needs ${left}.`;
     },
 
     say({ message }) {
@@ -225,6 +287,52 @@ export function reachableFirst(bot, spots) {
   const feet = bot.entity.position;
   const cost = (p) => p.distanceTo(feet) + 2 * Math.max(0, p.y - feet.y - 2);
   return [...spots].sort((a, b) => cost(a) - cost(b));
+}
+
+// Ground under a footprint: the most common height of the natural surface (the house material,
+// leaves and logs do not count, so an unfinished house or a tree does not lift the floor).
+const NOT_GROUND = new Set([
+  "air",
+  "cave_air",
+  "water",
+  "lava",
+  "oak_leaves",
+  "birch_leaves",
+  "spruce_leaves",
+  "oak_log",
+  "birch_log",
+  "spruce_log",
+  "short_grass",
+  "tall_grass",
+  "snow",
+]);
+export function groundLevel(bot, origin, size, material) {
+  const heights = new Map();
+  for (let z = 0; z < size.z; z++) {
+    for (let x = 0; x < size.x; x++) {
+      for (let y = origin.y + 4; y >= origin.y - 6; y--) {
+        const b = bot.blockAt(new Vec3(origin.x + x, y, origin.z + z));
+        if (b && b.name !== material && !NOT_GROUND.has(b.name) && b.boundingBox === "block") {
+          heights.set(y, (heights.get(y) ?? 0) + 1);
+          break;
+        }
+      }
+    }
+  }
+  const [top] = [...heights.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] ?? [origin.y - 1];
+  return top + 1;
+}
+
+// Holes in the ground under the house (air, water, a dip) are filled so that it does not float.
+export function foundation(bot, origin, size, material) {
+  const holes = [];
+  for (let z = 0; z < size.z; z++) {
+    for (let x = 0; x < size.x; x++) {
+      const b = bot.blockAt(origin.offset(x, -1, z));
+      if (b && b.boundingBox !== "block") holes.push({ x, y: -1, z, block: material });
+    }
+  }
+  return holes;
 }
 
 // Two blocks in front of the bot, at its feet level, snapped to the grid.

@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { homePlan } from "../src/bot/plans.js";
+import { HomeStore, homeState } from "../src/bot/home.js";
+
+const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z === z);
+
+test("a 5x5 house: walls 2 high with a door, a roof, the inside cleared", () => {
+  const plan = homePlan({ width: 5, depth: 5, height: 2 });
+  assert.equal(plan.materials.oak_planks, 16 * 2 - 2 + 25);
+  assert.ok(!at(plan.blocks, 2, 0, 0) && !at(plan.blocks, 2, 1, 0), "door in the middle of the front wall");
+  assert.ok(at(plan.clear, 2, 0, 0) && at(plan.clear, 2, 1, 0));
+  assert.ok(at(plan.clear, 2, 1, 2), "inside is air");
+  assert.ok(at(plan.blocks, 2, 2, 2), "roof on top");
+});
+
+test("growing from the same corner clears the old walls now inside", () => {
+  const small = homePlan({ width: 5, depth: 5, height: 2 });
+  const big = homePlan({ width: 7, depth: 7, height: 2 });
+  const oldInnerWalls = small.blocks.filter((b) => b.y < 2 && (b.x === 4 || b.z === 4) && b.x > 0 && b.z > 0);
+  assert.ok(oldInnerWalls.length > 0);
+  for (const b of oldInnerWalls) assert.ok(at(big.clear, b.x, b.y, b.z), `${b.x},${b.y},${b.z} cleared`);
+  for (const b of small.blocks.filter((b) => b.y === 2)) assert.ok(at(big.blocks, b.x, b.y, b.z), "old roof is part of the new one");
+});
+
+test("sizes out of range are refused", () => {
+  assert.throws(() => homePlan({ width: 2 }), /width must be between 3 and 15/);
+  assert.throws(() => homePlan({ height: 9 }), /height must be between 2 and 6/);
+});
+
+test("the house is kept on disk, and the cards see 0 until one is finished", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "home-")), "home.json");
+  assert.deepEqual(homeState(new HomeStore(file).get()), { width: 0, depth: 0, height: 0 });
+  new HomeStore(file).set({ origin: { x: 1, y: 64, z: 2 }, built: { width: 5, depth: 5, height: 2 } });
+  assert.deepEqual(homeState(new HomeStore(file).get()), { width: 5, depth: 5, height: 2 });
+});
+
+test("the floor follows the ground, not a bump the bot stands on; holes under it are filled", async () => {
+  const { Vec3 } = await import("vec3");
+  const { foundation, groundLevel } = await import("../src/bot/tools.js");
+  // grass at y=63 everywhere, one dirt bump at y=64, two holes, and an old plank wall at y=65
+  const world = new Map();
+  for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) world.set(`${x},63,${z}`, "grass_block");
+  world.set("2,64,2", "dirt");
+  world.delete("0,63,0");
+  world.delete("4,63,4");
+  world.set("1,65,0", "oak_planks");
+  const bot = {
+    blockAt: (p) => {
+      const name = world.get(`${p.x},${p.y},${p.z}`) ?? "air";
+      return { name, boundingBox: name === "air" ? "empty" : "block" };
+    },
+  };
+  const size = { x: 5, y: 3, z: 5 };
+  const y = groundLevel(bot, new Vec3(0, 65, 0), size, "oak_planks");
+  assert.equal(y, 64);
+  const holes = foundation(bot, new Vec3(0, y, 0), size, "oak_planks").map((h) => `${h.x},${h.z}`);
+  assert.deepEqual(holes.sort(), ["0,0", "4,4"]);
+});

@@ -27,6 +27,7 @@ const ARGS: &[(&str, &[&str])] = &[
     ("craft_item", &["item", "count"]),
     ("eat", &[]),
     ("build_plan", &["plan"]),
+    ("build_home", &["width", "depth", "height", "material"]),
     ("say", &["message"]),
     ("stop", &[]),
 ];

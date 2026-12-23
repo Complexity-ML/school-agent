@@ -86,3 +86,36 @@ export function materials(blocks) {
 export function buildOrder(blocks) {
   return [...blocks].sort((a, b) => a.y - b.y || b.z - a.z || a.x - b.x);
 }
+
+// The bot's house: walls `height` blocks high around a width x depth footprint, a door in the
+// middle of the front wall, a flat roof on top. `clear` lists the cells that must be air: the
+// inside and the door. Growing the house is building a bigger one from the same corner: the
+// old walls now inside get cleared, the old roof becomes part of the new one.
+export const HOME_LIMITS = { width: [3, 15], depth: [3, 15], height: [2, 6] };
+
+export function homePlan({ width = 5, depth = 5, height = 2, material = "oak_planks" } = {}) {
+  const fit = (v, [lo, hi], name) => {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`The house ${name} must be between ${lo} and ${hi}.`);
+    return n;
+  };
+  const w = fit(width, HOME_LIMITS.width, "width");
+  const d = fit(depth, HOME_LIMITS.depth, "depth");
+  const h = fit(height, HOME_LIMITS.height, "height");
+  const door = Math.floor(w / 2);
+  const blocks = [];
+  const clear = [];
+  for (let y = 0; y <= h; y++) {
+    for (let z = 0; z < d; z++) {
+      for (let x = 0; x < w; x++) {
+        const wall = x === 0 || z === 0 || x === w - 1 || z === d - 1;
+        const isDoor = z === 0 && x === door && y < 2;
+        if (y === h || (wall && !isDoor)) blocks.push({ x, y, z, block: material });
+        else clear.push({ x, y, z });
+      }
+    }
+  }
+  // Nothing on the roof: two layers above it are cleared (a hillside, leftovers of an older build).
+  for (let y = h + 1; y <= h + 2; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) clear.push({ x, y, z });
+  return { blocks, clear, size: { x: w, y: h + 1, z: d }, materials: materials(blocks) };
+}
