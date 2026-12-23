@@ -15,6 +15,7 @@ import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
 import { Vec3 } from "vec3";
 import { avoidDeepWater, startBreathing } from "./bot/breath.js";
+import { followCamera } from "./bot/camera.js";
 import { vitalsRoutes } from "./bot/vitals.js";
 import { HomeStore, countDecor, homeState, inHomeShell } from "./bot/home.js";
 import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
@@ -98,7 +99,7 @@ function connect() {
     const viewers = [];
     for (const [port, options] of [
       [viewerPort, { firstPerson: true }],
-      [thirdPersonPort, { follow: true }],
+      [thirdPersonPort, { follow: followCamera(bot) }],
     ]) {
       if (!port) continue;
       startViewer(bot, { port, routes: vitalsRoutes(bot), ...options });
