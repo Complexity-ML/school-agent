@@ -8,8 +8,9 @@ use std::time::Duration;
 use school_agent_core::{BoundsPolicy, IncidentAction, Plan, Wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use temporalio_common::RetryPolicy;
 use temporalio_macros::{workflow, workflow_methods};
-use temporalio_sdk::{ActivityOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
+use temporalio_sdk::{ActivityExecutionError, ActivityOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 use uuid::Uuid;
 
 use super::activities::{Activities, BoundsKey, FinishCall, ReportCall, RunCardCall, SaveBoundsCall};
@@ -145,16 +146,33 @@ async fn report(
     Ok(())
 }
 
+/// Sans signe de vie de l'action pendant ce délai, le serveur qui l'exécutait est considéré comme perdu.
+const LOST_AFTER: Duration = Duration::from_secs(20);
+
+/// Exécute une carte une seule fois : la rejouer pourrait refaire une action du bot ou un envoi.
+/// Une action perdue (serveur redémarré, délai dépassé) devient l'erreur de la carte : le run
+/// se termine et le suivant peut partir.
 async fn run_card(ctx: &WorkflowContext<FlowWorkflow>, input: &RunInput, c: school_agent_core::CardInstance, value: Value) -> WorkflowResult<CardOutcome> {
     let card = c.id.clone();
-    Ok(ctx
+    let result = ctx
         .execute_activity(
             Activities::run_card,
             RunCardCall { project: input.project, run_id: input.run_id.clone(), card: c, input: value, out_wires: out_wires(&input.plan, &card) },
             // Une carte de bot (construction, mission autonome) peut durer plusieurs minutes.
-            ActivityOptions::start_to_close_timeout(std::time::Duration::from_secs(30 * 60)),
+            ActivityOptions::with_start_to_close_timeout(Duration::from_secs(30 * 60))
+                .heartbeat_timeout(LOST_AFTER)
+                .retry_policy(RetryPolicy::builder().maximum_attempts(1).build())
+                .build(),
         )
-        .await?)
+        .await;
+    match result {
+        Err(ActivityExecutionError::Failed(_)) => {
+            let message = "Action interrompue : le serveur a redémarré ou n'a pas répondu à temps";
+            report(ctx, input, &card, "error", message, BTreeMap::new()).await?;
+            Ok(CardOutcome::error(message))
+        }
+        other => Ok(other?),
+    }
 }
 
 /// Attend une décision humaine sur `card` (ou l'arrêt). Renvoie Some(approuvé) ou None si arrêté.

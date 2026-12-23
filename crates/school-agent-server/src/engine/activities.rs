@@ -1,6 +1,7 @@
 //! Activités Temporal : tout ce qui touche au monde extérieur (base, cartes, canevas).
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use school_agent_core::{BoundsPolicy, BoundsState, CardInstance, Wire};
@@ -78,11 +79,27 @@ impl Activities {
     }
 }
 
+/// Donne un signe de vie à Temporal pendant une action longue : s'il cesse, le run sait qu'elle est perdue.
+async fn alive<T>(ctx: &ActivityContext, work: impl Future<Output = T>) -> T {
+    tokio::pin!(work);
+    let mut beat = tokio::time::interval(std::time::Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            done = &mut work => return done,
+            _ = beat.tick() => {
+                if let Err(e) = ctx.record_heartbeat(()).await {
+                    tracing::warn!("signe de vie non envoyé : {e}");
+                }
+            }
+        }
+    }
+}
+
 #[activities]
 impl Activities {
     /// Exécute une carte et renvoie ses traces sur le canevas.
     #[activity]
-    pub async fn run_card(self: Arc<Self>, _ctx: ActivityContext, call: RunCardCall) -> Result<CardOutcome, ActivityError> {
+    pub async fn run_card(self: Arc<Self>, ctx: ActivityContext, call: RunCardCall) -> Result<CardOutcome, ActivityError> {
         live::write(&self.rooms, call.project, vec![live::card_entry(&call.card.id, &call.run_id, "running", "En cours…", None)]).await?;
         // Les réglages absents prennent la valeur par défaut du catalogue.
         let mut card = call.card.clone();
@@ -102,7 +119,7 @@ impl Activities {
                 }
             }
         }
-        let outcome = match cards::run(&self.db, call.project, &card, input).await {
+        let outcome = match alive(&ctx, cards::run(&self.db, call.project, &card, input)).await {
             Ok(o) => o,
             Err(e) => CardOutcome::error(format!("Erreur : {e}")),
         };
