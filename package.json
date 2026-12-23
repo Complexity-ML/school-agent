@@ -1,0 +1,20 @@
+{
+  "name": "school-agent",
+  "version": "0.1.0",
+  "description": "A Minecraft agent for the classroom: students give orders in plain language, an open model on Nebius Token Factory turns them into actions, and the teacher approves risky ones.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "mineflayer": "^4.39.1",
+    "mineflayer-pathfinder": "^2.4.5",
+    "openai": "^7.82.1"
+  }
+}
