@@ -2,7 +2,7 @@
 // that Nebius Token Factory accepts, and their Mineflayer implementations.
 import pathfinderPkg from "mineflayer-pathfinder";
 import { PLAN_FORMAT, buildOrder, parsePlan } from "./plans.js";
-import { collectDrops, craft, eat, equipFor, hostilesNear, placeNearby, waitFor } from "./survival.js";
+import { collectDrops, craft, eat, equipFor, hostilesNear, placeWithRoom, waitFor } from "./survival.js";
 
 const { goals } = pathfinderPkg;
 
@@ -147,7 +147,7 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     async place_block({ block }) {
       const item = bot.inventory.items().find((i) => i.name === block);
       if (!item) throw new Error(`I have no ${block}.`);
-      const placed = await placeNearby(bot, item);
+      const placed = await placeWithRoom(bot, item);
       if (!placed) throw new Error("There is no free spot next to me.");
       return `Placed ${block}.`;
     },
@@ -163,14 +163,14 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
     async build_plan({ plan }) {
       const parsed = parsePlan(plan);
       const unknown = Object.keys(parsed.materials).filter((b) => !bot.registry.blocksByName[b] || !bot.registry.itemsByName[b]);
-      if (unknown.length) return `I don't know these blocks: ${unknown.join(", ")}.`;
+      if (unknown.length) throw new Error(`I don't know these blocks: ${unknown.join(", ")}.`);
       const creative = bot.game?.gameMode === "creative";
       if (!creative) {
         const missing = Object.entries(parsed.materials)
           .map(([name, n]) => [name, n - countItem(name)])
           .filter(([, lack]) => lack > 0)
           .map(([name, lack]) => `${lack} ${name}`);
-        if (missing.length) return `To build this plan I'm missing: ${missing.join(", ")}.`;
+        if (missing.length) throw new Error(`To build this plan I'm missing: ${missing.join(", ")}.`);
       }
       const origin = frontOrigin(bot);
       const order = buildOrder(parsed.blocks);

@@ -1,3 +1,53 @@
+diff --git a/node_modules/mineflayer/lib/plugins/craft.js b/node_modules/mineflayer/lib/plugins/craft.js
+index fb2766a..9a292d1 100644
+--- a/node_modules/mineflayer/lib/plugins/craft.js
++++ b/node_modules/mineflayer/lib/plugins/craft.js
+@@ -52,6 +52,13 @@ function inject (bot) {
+     }
+ 
+     async function startClicking (window, w, h) {
++      // Each click waits for the server's own window state: pipelined clicks
++      // leave the model's cursor wrong (leftover ingredients) and the grid
++      // ends up with a different recipe than the one we clicked.
++      const click = async (slot, button, mode) => {
++        await bot.clickWindow(slot, button, mode)
++        await bot._syncWindow(window)
++      }
+       const extraSlots = unusedRecipeSlots()
+       let ingredientIndex = 0
+       let originalSourceSlot = null
+@@ -99,9 +106,9 @@ function inject (bot) {
+           const sourceItem = window.findInventoryItem(ingredient.id, ingredient.metadata)
+           if (!sourceItem) throw new Error('missing ingredient')
+           if (originalSourceSlot == null) originalSourceSlot = sourceItem.slot
+-          await bot.clickWindow(sourceItem.slot, 0, 0)
++          await click(sourceItem.slot, 0, 0)
+         }
+-        await bot.clickWindow(destSlot, 1, 0)
++        await click(destSlot, 1, 0)
+         await nextShapeClick()
+       }
+ 
+@@ -115,9 +122,9 @@ function inject (bot) {
+           const sourceItem = window.findInventoryItem(ingredient.id, ingredient.metadata)
+           if (!sourceItem) throw new Error('missing ingredient')
+           if (originalSourceSlot == null) originalSourceSlot = sourceItem.slot
+-          await bot.clickWindow(sourceItem.slot, 0, 0)
++          await click(sourceItem.slot, 0, 0)
+         }
+-        await bot.clickWindow(destSlot, 1, 0)
++        await click(destSlot, 1, 0)
+         if (++ingredientIndex < recipe.ingredients.length) {
+           await nextIngredientsClick()
+         } else {
+@@ -129,6 +136,7 @@ function inject (bot) {
+         const start = window.inventoryStart
+         const end = window.inventoryEnd
+         await bot.putSelectedItemRange(start, end, window, originalSourceSlot)
++        await bot._syncWindow(window)
+         await grabResult()
+       }
+ 
 diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
 index ef5664b..b25285a 100644
 --- a/node_modules/mineflayer/lib/plugins/inventory.js

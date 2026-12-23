@@ -25,7 +25,7 @@ export const DEFAULT_CONFIG = {
   tools: ["look_around", "inventory", "come_to_player", "follow_player", "go_to", "stop", "say", "dig_block", "place_block", "craft_item", "eat", "build_plan"],
   // Optional rule card: tools that wait for the teacher. Empty by default, mining is not dangerous.
   approval: [],
-  forbiddenBlocks: ["chest", "bed", "crafting_table"],
+  forbiddenBlocks: [],
   maxSteps: 20,
   // Reflexes (rule cards): they run on their own, outside the model.
   autoEat: true,

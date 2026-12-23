@@ -12,5 +12,7 @@ services:
       ONLINE_MODE: "FALSE"
       DIFFICULTY: peaceful
       MODE: survival
+      # no spawn protection: bots are not ops and must be able to build near spawn
+      SPAWN_PROTECTION: "0"
     volumes:
       - ./data:/data

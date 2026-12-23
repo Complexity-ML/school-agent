@@ -71,11 +71,14 @@ export async function craft(bot, itemName, count = 1) {
     table = bot.findBlock({ matching: tableId, maxDistance: 32 });
     if (!table) {
       const carried = bot.inventory.items().find((i) => i.name === "crafting_table");
-      if (carried) table = await placeNearby(bot, carried);
+      if (carried) {
+        table = await placeWithRoom(bot, carried);
+        if (!table) throw new Error("I carry a crafting table but there is no free spot within reach to place it.");
+      }
     }
     if (table) recipe = bot.recipesFor(item.id, null, 1, table)[0];
   }
-  if (!recipe) return missingIngredients(bot, item, Boolean(table));
+  if (!recipe) throw new Error(missingIngredients(bot, item, Boolean(table)));
 
   if (table) await bot.pathfinder.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2));
   const before = countOf(bot, item.id);
@@ -90,7 +93,8 @@ export async function craft(bot, itemName, count = 1) {
     await waitFor(bot.inventory, "updateSlot", () => countOf(bot, item.id) >= expected);
   }
   const made = countOf(bot, item.id) - before;
-  return made > 0 ? `Crafted ${made} ${itemName}.` : missingIngredients(bot, item, Boolean(table));
+  if (made <= 0) throw new Error(missingIngredients(bot, item, Boolean(table)));
+  return `Crafted ${made} ${itemName}.`;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -185,18 +189,64 @@ function missingIngredients(bot, item, hasTable) {
   return `I can't craft ${item.name} right now.`;
 }
 
-// Places a block from the inventory on the ground next to the bot. Returns the placed block.
+// Places a block from the inventory on a free spot next to the bot (ground, hill, tree top...).
+// Returns the placed block, or null when no spot within reach is free.
 export async function placeNearby(bot, item) {
-  await bot.equip(item, "hand");
-  const base = bot.entity.position.floored();
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
-    const target = base.offset(dx, 0, dz);
-    const below = bot.blockAt(target.offset(0, -1, 0));
+  const feet = bot.entity.position.floored();
+  const head = feet.offset(0, 1, 0);
+  const free = (block) => block && !block.name.includes("water") && !block.name.includes("lava") && (block.boundingBox === "empty" || block.name === "snow");
+  const spots = [];
+  for (let dy = -2; dy <= 1; dy++)
+    for (let dx = -2; dx <= 2; dx++)
+      for (let dz = -2; dz <= 2; dz++) {
+        const target = feet.offset(dx, dy, dz);
+        if (target.equals(feet) || target.equals(head)) continue;
+        const below = bot.blockAt(target.offset(0, -1, 0));
+        if (!below || below.boundingBox !== "block" || below.name === "snow" || !free(bot.blockAt(target))) continue;
+        if (bot.entity.position.distanceTo(target.offset(0.5, 0.5, 0.5)) > 4) continue;
+        spots.push(target);
+      }
+  // closest first, at the bot's own level before above or below
+  spots.sort((a, b) => Math.abs(a.y - feet.y) - Math.abs(b.y - feet.y) || a.distanceTo(feet) - b.distanceTo(feet));
+  for (const target of spots) {
     const here = bot.blockAt(target);
-    if (below && below.boundingBox === "block" && here?.name === "air") {
-      await bot.placeBlock(below, { x: 0, y: 1, z: 0 });
-      return bot.blockAt(target);
+    // a snow layer is solid for mineflayer: clear it first, it breaks at once
+    if (here.name === "snow") await bot.dig(here);
+    await bot.equip(item, "hand");
+    try {
+      await bot.placeBlock(bot.blockAt(target.offset(0, -1, 0)), { x: 0, y: 1, z: 0 });
+    } catch {
+      continue;
     }
+    const placed = bot.blockAt(target);
+    if (placed?.name === item.name) return placed;
+  }
+  return null;
+}
+
+// Like placeNearby, but makes room when blocked: breaks a block next to the bot,
+// then walks a few blocks away and tries again.
+export async function placeWithRoom(bot, item) {
+  let placed = await placeNearby(bot, item);
+  if (placed) return placed;
+  const feet = bot.entity.position.floored();
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const side = bot.blockAt(feet.offset(dx, 0, dz));
+    const below = bot.blockAt(feet.offset(dx, -1, dz));
+    if (!side || side.boundingBox !== "block" || !side.diggable || below?.boundingBox !== "block") continue;
+    await bot.dig(side);
+    placed = await placeNearby(bot, item);
+    if (placed) return placed;
+    break;
+  }
+  for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) {
+    try {
+      await bot.pathfinder.goto(new goals.GoalNear(feet.x + dx, feet.y, feet.z + dz, 1));
+    } catch {
+      continue;
+    }
+    placed = await placeNearby(bot, item);
+    if (placed) return placed;
   }
   return null;
 }
@@ -214,7 +264,7 @@ export async function eat(bot) {
   if (bot.game?.gameMode === "creative") return "I don't need to eat in creative mode.";
   if (bot.food >= 20) return "I'm not hungry.";
   const food = bestFood(bot);
-  if (!food) return "I have nothing to eat.";
+  if (!food) throw new Error("I have nothing to eat.");
   await bot.equip(food, "hand");
   await bot.consume();
   return `Ate ${food.name}. Food ${bot.food}/20.`;
