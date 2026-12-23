@@ -521,7 +521,17 @@ export function makeExecutors(bot, { onProgress = () => {}, shouldStop = () => f
       });
       // The door comes last: walls and roof first, then 6 planks for the door.
       let doorProblem = null;
-      if (done) doorProblem = await placeDoor(origin.offset(plan.door.x, plan.door.y, plan.door.z)).catch((e) => e.message);
+      const door = () =>
+        placeDoor(origin.offset(plan.door.x, plan.door.y, plan.door.z)).then(
+          () => null,
+          (e) => e.message,
+        );
+      if (done) doorProblem = await door();
+      // The planks left are of several woods and a door takes six of the same: two logs of one tree.
+      if (doorProblem && load && !countItem("door") && !alarm(bot) && !shouldStop()) {
+        await gather({ block: "log", count: 2 }).catch(() => {});
+        doorProblem = await door();
+      }
       if (done && !doorProblem) {
         home?.set({ ...home.get(), built: target, size: target });
         return `My house is ${size} at ${origin}, door included.${placed ? ` I placed ${placed} blocks.` : ""}`;

@@ -106,7 +106,7 @@ export function startBreathing(bot) {
     }
     const still = !bot.pathfinder?.goal && !bot.targetDigBlock;
     if (still && headUnderWater(bot)) return void surface(bot).catch(() => {});
-    const float = Boolean(still && bot.entity.isInWater);
+    const float = Boolean((still || bot.afloat) && bot.entity.isInWater);
     if (float || floating) bot.setControlState("jump", float);
     floating = float;
   }, 250);

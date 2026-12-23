@@ -341,6 +341,7 @@ pub fn catalog() -> Vec<CardKind> {
             vec![port("yes", "Oui", Event), port("no", "Non", Event)],
             vec![
                 field("rule", "Règle", ConfigFieldKind::Text, json!("input.priority == \"haute\"")),
+                field("needs", "Seulement si (conditions jointes par « and » ; vide : toujours)", ConfigFieldKind::Text, json!("")),
                 field("grow", "Une fois le quota atteint, l'augmenter de", ConfigFieldKind::Number, json!(0)),
                 field("max", "Sans dépasser", ConfigFieldKind::Number, json!(0)),
             ],

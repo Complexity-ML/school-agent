@@ -22,10 +22,14 @@ export const depthOf = (ore) => LEVELS[ore];
 // trip was for nothing.
 const DIGS = 100; // blocks its pickaxes must still be good for
 const FIT = 14;
+// The blocks its good pickaxes can still break.
+export function digsLeft(bot) {
+  const picks = (bot.inventory?.items?.() ?? []).filter((i) => /^(stone|iron|diamond|netherite)_pickaxe$/.test(i.name));
+  return picks.reduce((n, i) => n + (i.maxDurability ?? 999) - (i.durabilityUsed ?? 0), 0);
+}
+
 export function notReadyToMine(bot) {
-  const left = (i) => (i.maxDurability ?? Infinity) - (i.durabilityUsed ?? 0);
-  const picks = bot.inventory.items().filter((i) => /^(stone|iron|diamond|netherite)_pickaxe$/.test(i.name));
-  if (picks.reduce((n, i) => n + left(i), 0) < DIGS) return "I need a good stone pickaxe before I dig a mine";
+  if (digsLeft(bot) < DIGS) return "I need a good stone pickaxe before I dig a mine";
   if ((bot.health ?? 20) < FIT) return `I am too hurt to go down a mine (health ${Math.round(bot.health)}/20)`;
   return null;
 }

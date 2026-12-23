@@ -26,6 +26,9 @@ pub struct Objective {
     pub tools: Vec<(&'static str, Value)>,
     /// Passe avant les autres objectifs, juste après l'observation du cycle et les stratégies déjà posées.
     pub first: bool,
+    /// De quoi le bot a besoin pour y travailler, vide : de rien. Tant qu'il ne l'a pas, le plan passe
+    /// au suivant au lieu d'essayer pour rien.
+    pub needs: &'static str,
     /// Quota atteint : de combien il monte, et jusqu'où. (0, 0) : il reste le même.
     pub grow: (u32, u32),
 }
@@ -35,10 +38,28 @@ impl Objective {
         self.grow = (by, max);
         self
     }
+
+    fn needing(mut self, needs: &'static str) -> Self {
+        self.needs = needs;
+        self
+    }
+
+    /// Réglages de sa carte Condition.
+    pub fn condition(&self) -> Value {
+        let mut config = json!({ "rule": self.rule });
+        if !self.needs.is_empty() {
+            config["needs"] = json!(self.needs);
+        }
+        if self.grow.1 > 0 {
+            config["grow"] = json!(self.grow.0);
+            config["max"] = json!(self.grow.1);
+        }
+        config
+    }
 }
 
 fn objective(theme: &'static str, id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
-    Objective { id, label, theme, description, rule, steps, tools: vec![], first: false, grow: (0, 0) }
+    Objective { id, label, theme, description, rule, steps, tools: vec![], first: false, needs: "", grow: (0, 0) }
 }
 
 /// Tactiques de défense éprouvées par les joueurs (guide de combat du wiki Minecraft), dans l'ordre
@@ -139,39 +160,53 @@ pub fn objectives() -> Vec<Objective> {
             vec![("mc_hunt", json!({ "count": 2 }))]).growing(2, 8),
         objective(SAFETY, "eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
         objective(SAFETY, "cooked_meat", "Viande cuite : dès que j'en ai de la crue", "Le bot cuit sa viande crue au four : cuite, elle nourrit environ trois fois plus et la vie remonte plus vite.", "input.inventory.raw_meat >= 1",
-            vec![("mc_smelt_item", json!({ "item": "cooked_meat", "count": 4 }))]),
+            vec![("mc_smelt_item", json!({ "item": "cooked_meat", "count": 4 }))])
+                .needing("input.sensors.canSmelt == true"),
         objective(WOOD, "wood", "Bois : 8 bûches", "Le bot coupe du bois tant qu'il a moins de 8 bûches.", "input.inventory.log < 8",
             vec![("mc_dig_block", json!({ "block": "log", "count": 4 }))]).growing(4, 16),
         objective(WOOD, "planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.planks < 8",
-            vec![("mc_craft_item", json!({ "item": "planks", "count": 8 }))]),
+            vec![("mc_craft_item", json!({ "item": "planks", "count": 8 }))])
+                .needing("input.inventory.log >= 2"),
         objective(WOOD, "sticks", "Bâtons : 4", "Le bot fabrique des bâtons tant qu'il en a moins de 4.", "input.inventory.stick < 4",
-            vec![("mc_craft_item", json!({ "item": "stick", "count": 4 }))]),
+            vec![("mc_craft_item", json!({ "item": "stick", "count": 4 }))])
+                .needing("input.inventory.planks >= 2"),
         objective(TOOLS, "wooden_pickaxe", "Outil : pioche en bois", "Le bot fabrique une pioche en bois s'il n'en a pas.", "input.inventory.wooden_pickaxe < 1",
-            vec![("mc_craft_item", json!({ "item": "wooden_pickaxe" }))]),
+            vec![("mc_craft_item", json!({ "item": "wooden_pickaxe" }))])
+                .needing("input.sensors.pickaxe < 1 and input.inventory.planks >= 3 and input.inventory.stick >= 2"),
         objective(TOOLS, "stone", "Pierre : 8", "Le bot mine de la pierre tant qu'il a moins de 8 pierres taillées.", "input.inventory.cobblestone < 8",
-            vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]).growing(8, 32),
+            vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]).growing(8, 32)
+                .needing("input.sensors.pickaxe >= 1"),
         objective(TOOLS, "stone_sword", "Arme : épée en pierre", "Le bot fabrique une épée en pierre s'il n'en a pas.", "input.inventory.stone_sword < 1",
-            vec![("mc_craft_item", json!({ "item": "stone_sword" }))]),
-        objective(TOOLS, "stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas.", "input.inventory.stone_pickaxe < 1",
-            vec![("mc_craft_item", json!({ "item": "stone_pickaxe" }))]),
+            vec![("mc_craft_item", json!({ "item": "stone_sword" }))])
+                .needing("input.inventory.cobblestone >= 2 and input.inventory.stick >= 1"),
+        objective(TOOLS, "stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas, ou si les siennes sont presque usées.", "input.sensors.digs < 100",
+            vec![("mc_craft_item", json!({ "item": "stone_pickaxe" }))])
+                .needing("input.inventory.cobblestone >= 3 and input.inventory.stick >= 2"),
         objective(HOME, "home", "Logement : maison 5×5", "Le bot construit sa maison 5×5 au même endroit, petit à petit avec ses planches ; montez le quota pour l'agrandir.", "input.home.width < 5",
             vec![("mc_build_home", json!({ "width": 5, "depth": 5, "height": 3, "material": "planks" }))]),
         objective(HOME, "upkeep", "Entretien : maison en pierre", "Le bot répare sa maison finie et la renforce en pierre, un peu à chaque cycle.", "input.home.height >= 1",
             vec![("mc_reinforce_home", json!({}))]),
         objective(TOOLS, "furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
-            vec![("mc_craft_item", json!({ "item": "furnace" }))]),
+            vec![("mc_craft_item", json!({ "item": "furnace" }))])
+                .needing("input.inventory.cobblestone >= 8"),
         objective(DECOR, "home_table", "Établi dans la maison : 1", "Le bot pose un établi dans sa maison finie.", "input.home.crafting_table < 1",
-            vec![("mc_decorate_home", json!({ "item": "crafting_table", "count": 1 }))]),
+            vec![("mc_decorate_home", json!({ "item": "crafting_table", "count": 1 }))])
+                .needing("input.home.width >= 3"),
         objective(DECOR, "home_chest", "Coffres : 1", "Le bot fabrique un coffre (8 planches) et le pose dans sa maison finie.", "input.home.chest < 1",
-            vec![("mc_decorate_home", json!({ "item": "chest", "count": 1 }))]),
+            vec![("mc_decorate_home", json!({ "item": "chest", "count": 1 }))])
+                .needing("input.home.width >= 3"),
         objective(DECOR, "home_furnace", "Four dans la maison : 1", "Le bot pose un four (8 pierres taillées) dans sa maison finie.", "input.home.furnace < 1",
-            vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))]),
+            vec![("mc_decorate_home", json!({ "item": "furnace", "count": 1 }))])
+                .needing("input.home.width >= 3"),
         objective(DECOR, "home_torches", "Torches : 2", "Le bot cherche du charbon, fabrique des torches et éclaire sa maison finie.", "input.home.torch < 2",
-            vec![("mc_dig_block", json!({ "block": "coal_ore", "count": 1 })), ("mc_decorate_home", json!({ "item": "torch", "count": 2 }))]),
+            vec![("mc_dig_block", json!({ "block": "coal_ore", "count": 1 })), ("mc_decorate_home", json!({ "item": "torch", "count": 2 }))])
+                .needing("input.home.width >= 3 and input.sensors.pickaxe >= 1"),
         objective(METALS, "iron", "Fer : 3 lingots", "Le bot mine du fer avec sa pioche en pierre et le fond au four, tant qu'il a moins de 3 lingots.", "input.inventory.iron_ingot < 3",
-            vec![("mc_dig_block", json!({ "block": "iron_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "iron_ingot", "count": 3 }))]),
+            vec![("mc_dig_block", json!({ "block": "iron_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "iron_ingot", "count": 3 }))])
+                .needing("input.sensors.pickaxe >= 2 and input.sensors.digs >= 100 and input.health >= 14"),
         objective(METALS, "shield", "Bouclier : 1", "Le bot fabrique un bouclier (1 lingot de fer, 6 planches) : il arrête les flèches et les explosions de creeper.", "input.sensors.hasShield == false",
-            vec![("mc_craft_item", json!({ "item": "shield" }))]),
+            vec![("mc_craft_item", json!({ "item": "shield" }))])
+                .needing("input.inventory.iron_ingot >= 1 and input.inventory.planks >= 6"),
         objective(TOOLS, "string", "Ficelle : 3", "Le bot chasse une araignée tant qu'il n'a ni arc ni 3 ficelles pour en fabriquer un. Elles attaquent la nuit : mieux vaut une bonne épée.", "input.inventory.bow < 1 and input.inventory.string < 3",
             vec![("mc_hunt", json!({ "animal": "spider", "count": 1 }))]),
         objective(TOOLS, "flint", "Silex : pour les flèches", "Le bot creuse du gravier quand il a un arc et moins de 8 flèches : environ un bloc sur dix donne un silex.", "input.inventory.bow >= 1 and input.inventory.arrow < 8",
@@ -179,21 +214,29 @@ pub fn objectives() -> Vec<Objective> {
         objective(TOOLS, "feathers", "Plumes : pour les flèches", "Le bot chasse une poule quand il a un arc et moins de 8 flèches.", "input.inventory.bow >= 1 and input.inventory.arrow < 8",
             vec![("mc_hunt", json!({ "animal": "chicken", "count": 1 }))]),
         objective(TOOLS, "bow", "Arc : dès que j'ai 3 ficelles", "Les araignées laissent tomber de la ficelle. Avec 3 ficelles et 3 bâtons, le bot fabrique un arc.", "input.inventory.bow < 1 and input.inventory.string >= 3",
-            vec![("mc_craft_item", json!({ "item": "bow" }))]),
+            vec![("mc_craft_item", json!({ "item": "bow" }))])
+                .needing("input.inventory.stick >= 3"),
         objective(TOOLS, "arrows", "Flèches : dès que j'ai du silex", "Un silex (dans le gravier), un bâton et une plume (sur les poules) donnent 4 flèches.", "input.inventory.flint >= 1",
-            vec![("mc_craft_item", json!({ "item": "arrow", "count": 4 }))]),
+            vec![("mc_craft_item", json!({ "item": "arrow", "count": 4 }))])
+                .needing("input.inventory.stick >= 1 and input.inventory.feather >= 1"),
         objective(METALS, "iron_pickaxe", "Outil : pioche en fer", "Le bot fabrique une pioche en fer (3 lingots, 2 bâtons) s'il n'en a pas : il la faut pour l'or et les diamants.", "input.inventory.iron_pickaxe < 1",
-            vec![("mc_craft_item", json!({ "item": "iron_pickaxe" }))]),
+            vec![("mc_craft_item", json!({ "item": "iron_pickaxe" }))])
+                .needing("input.inventory.iron_ingot >= 3 and input.inventory.stick >= 2"),
         objective(METALS, "iron_sword", "Arme : épée en fer", "Le bot fabrique une épée en fer (2 lingots, 1 bâton) s'il n'en a pas.", "input.inventory.iron_sword < 1",
-            vec![("mc_craft_item", json!({ "item": "iron_sword" }))]),
+            vec![("mc_craft_item", json!({ "item": "iron_sword" }))])
+                .needing("input.inventory.iron_ingot >= 2 and input.inventory.stick >= 1 and input.sensors.pickaxe >= 3"),
         objective(METALS, "gold", "Or : 3 lingots", "Le bot mine de l'or avec sa pioche en fer et le fond au four, tant qu'il a moins de 3 lingots.", "input.inventory.gold_ingot < 3",
-            vec![("mc_dig_block", json!({ "block": "gold_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "gold_ingot", "count": 3 }))]),
+            vec![("mc_dig_block", json!({ "block": "gold_ore", "count": 3 })), ("mc_smelt_item", json!({ "item": "gold_ingot", "count": 3 }))])
+                .needing("input.sensors.pickaxe >= 3 and input.sensors.digs >= 100 and input.health >= 14"),
         objective(GEMS, "lapis", "Lapis-lazuli : 4", "Le bot mine du lapis-lazuli tant qu'il en a moins de 4.", "input.inventory.lapis_lazuli < 4",
-            vec![("mc_dig_block", json!({ "block": "lapis_ore", "count": 1 }))]),
+            vec![("mc_dig_block", json!({ "block": "lapis_ore", "count": 1 }))])
+                .needing("input.sensors.pickaxe >= 2 and input.sensors.digs >= 100 and input.health >= 14"),
         objective(GEMS, "diamond", "Diamants : 3", "Le bot descend tout au fond miner des diamants avec sa pioche en fer, tant qu'il en a moins de 3, puis remonte.", "input.inventory.diamond < 3",
-            vec![("mc_dig_block", json!({ "block": "diamond_ore", "count": 3 }))]),
+            vec![("mc_dig_block", json!({ "block": "diamond_ore", "count": 3 }))])
+                .needing("input.sensors.pickaxe >= 3 and input.sensors.digs >= 100 and input.health >= 14"),
         objective(GEMS, "diamond_pickaxe", "Outil : pioche en diamant", "Le bot fabrique une pioche en diamant (3 diamants, 2 bâtons) s'il n'en a pas.", "input.inventory.diamond_pickaxe < 1",
-            vec![("mc_craft_item", json!({ "item": "diamond_pickaxe" }))]),
+            vec![("mc_craft_item", json!({ "item": "diamond_pickaxe" }))])
+                .needing("input.inventory.diamond >= 3 and input.inventory.stick >= 2"),
         objective(EXPLORE, "explore", "Explorer : 4 lieux", "Le bot agrandit son territoire tant qu'il connaît moins de 4 lieux : il cherche où trouver charbon, fer, or, lapis et diamant. Il part de jour, armé et en forme.", "input.explored < 4",
             vec![("mc_explore", json!({}))]),
     ]);
@@ -214,7 +257,8 @@ mod tests {
         for o in objectives() {
             assert!(!o.steps.is_empty(), "{} sans action", o.id);
             assert!(o.rule.starts_with("input.") || (o.rule.is_empty() && o.steps.iter().all(|(k, _)| *k == "mc_strategy")), "{} : règle sur l'état du bot", o.id);
-            for (kind, config) in o.steps.iter().chain(&o.tools) {
+            assert!(o.needs.split(" and ").all(|n| n.is_empty() || n.starts_with("input.")), "{} : besoins sur l'état du bot", o.id);
+            for (kind, config) in o.steps.iter().chain(&o.tools).chain(&[("condition", o.condition())]) {
                 let card = crate::catalog::find(kind).unwrap_or_else(|| panic!("{} : carte {kind} inconnue", o.id));
                 for key in config.as_object().unwrap().keys() {
                     assert!(card.config.iter().any(|f| f.key == *key), "{} : {kind} n'a pas de champ {key}", o.id);

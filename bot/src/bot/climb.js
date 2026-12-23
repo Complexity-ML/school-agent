@@ -24,7 +24,7 @@ export async function stepUp(bot, blocks = PILLAR_BLOCKS) {
   bot.placing = true; // the hand is taken: no sword until the block is down
   try {
     const plant = bot.blockAt(under);
-    if (plant?.name !== "air" && plant?.diggable) await digBlock(bot, plant); // grass in the way
+    if (plant?.name !== "air" && plant?.diggable && !isLiquid(plant)) await digBlock(bot, plant); // grass in the way
     await bot.equip(block, "hand");
     await bot.look(bot.entity.yaw, -Math.PI / 2, true);
     bot.setControlState("jump", true);
@@ -50,6 +50,59 @@ export function wayOut(blockAt, feet, site = null) {
   return top !== null && top > DEEP ? feet.y + top + 1 : null;
 }
 
+// Out of water walled in by rock, as a player does: afloat, it opens two blocks at the edge, just above
+// the water, and climbs onto the ledge. The path finder cannot: it only digs with its feet on the ground.
+const EDGES = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const HOP_MS = 3000;
+export async function ontoLedge(bot, shouldStop = () => false) {
+  const feet = bot.entity.position.floored();
+  const water = [1, 0, -1].map((up) => feet.offset(0, up, 0)).find((p) => isLiquid(bot.blockAt(p)));
+  if (!water || !isLiquid(bot.blockAt(water))) return false;
+  bot.afloat = true; // it keeps swimming while it digs, see startBreathing
+  try {
+    // Room to rise out of the water: the body is two blocks high.
+    for (const up of [1, 2])
+      if ((await openCell(bot, water.offset(0, up, 0), { byHand: true })) !== "open" && isSolid(bot.blockAt(water.offset(0, up, 0)))) return false;
+    for (const [dx, dz] of EDGES) {
+      if (shouldStop() || alarm(bot)) return false;
+      const ledge = water.offset(dx, 0, dz);
+      if (!isSolid(bot.blockAt(ledge)) || onSite(bot.site?.(), ledge)) continue;
+      let open = true;
+      for (const cell of [ledge.offset(0, 2, 0), ledge.offset(0, 1, 0)]) {
+        const state = await openCell(bot, cell, { byHand: true });
+        if (state === "open") continue;
+        if (state === "lava" || state === "water") await plug(bot, cell);
+        open = false;
+        break;
+      }
+      if (open && (await hopOnto(bot, ledge.offset(0, 1, 0)))) return true;
+    }
+    return false;
+  } finally {
+    bot.afloat = false;
+  }
+}
+
+async function hopOnto(bot, cell) {
+  const there = () => bot.entity.onGround && bot.entity.position.floored().equals(cell);
+  try {
+    for (let waited = 0; waited < HOP_MS && !there(); waited += 50) {
+      await bot.lookAt(cell.offset(0.5, 1, 0.5), true);
+      bot.setControlState("jump", true);
+      bot.setControlState("forward", true);
+      await sleep(50);
+    }
+  } finally {
+    for (const key of ["forward", "jump"]) bot.setControlState(key, false);
+  }
+  return there();
+}
+
 // Straight up to `y`, breaking what is overhead. False when it has to stop: water or lava above, no
 // block left, monsters.
 export async function climbStraight(bot, y, shouldStop = () => false) {
@@ -58,6 +111,8 @@ export async function climbStraight(bot, y, shouldStop = () => false) {
     if (shouldStop() || alarm(bot) || failed === TRIES) return false;
     // Under water it swims: each block it tried to stand on cost seconds of air, and it drowned.
     if (headUnderWater(bot)) return false;
+    // Afloat there is nothing to stand on: onto dry rock first.
+    if (bot.entity.isInWater && !bot.entity.onGround && !(await ontoLedge(bot, shouldStop))) return false;
     const feet = bot.entity.position.floored();
     const above = feet.offset(0, 2, 0);
     try {

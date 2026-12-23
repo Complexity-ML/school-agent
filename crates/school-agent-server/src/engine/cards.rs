@@ -102,10 +102,24 @@ fn compare(rule: &str, input: &Value) -> Result<bool, String> {
     Ok(match op { ">" => a>b, "<" => a<b, ">=" => a>=b, _ => a<=b })
 }
 
+/// La première condition de « Seulement si » qui manque encore.
+fn unmet<'a>(needs: &'a str, input: &Value) -> Result<Option<&'a str>, String> {
+    let mut missing = None;
+    for need in needs.split(" and ").map(str::trim).filter(|n| !n.is_empty()) {
+        if !compare(need, input)? && missing.is_none() { missing = Some(need); }
+    }
+    Ok(missing)
+}
+
 fn condition(card: &CardInstance, input: &Value) -> CardOutcome {
     let rule = cfg(card, "rule", "");
     match eval_rule(rule, input) {
-        Ok(true) => CardOutcome::ok("Oui", "yes", input.clone()),
+        // Le but n'est pas atteint, mais le bot n'a pas encore de quoi : on passe, sans échec.
+        Ok(true) => match unmet(cfg(card, "needs", ""), input) {
+            Ok(Some(need)) => CardOutcome::ok(format!("Pas encore : {need}"), "no", input.clone()),
+            Ok(None) => CardOutcome::ok("Oui", "yes", input.clone()),
+            Err(e) => CardOutcome::error(e),
+        },
         Ok(false) => CardOutcome::ok("Non", "no", input.clone()),
         Err(e) => CardOutcome::error(e),
     }
@@ -148,6 +162,22 @@ mod tests {
         assert!(!eval_rule("input.n >= 3 and input.n < 3", &v).unwrap());
         assert!(eval_rule("input.n > 9 and input.missing == 1", &v).is_err());
         assert!(eval_rule("input.t == salt and pepper", &json!({ "t": "salt and pepper" })).unwrap());
+    }
+
+    #[test]
+    fn a_goal_out_of_reach_waits_instead_of_failing() {
+        let run = |needs: &str, input: Value| {
+            let config = serde_json::from_value(json!({ "rule": "input.inventory.iron_pickaxe < 1", "needs": needs })).unwrap();
+            condition(&CardInstance { id: "c".into(), kind: "condition".into(), label: "c".into(), x: 0.0, y: 0.0, zone_id: None, config }, &input)
+        };
+        let needs = "input.inventory.iron_ingot >= 3 and input.inventory.stick >= 2";
+        let poor = run(needs, json!({ "inventory": { "stick": 4 } }));
+        assert!(poor.ok && poor.outputs.contains_key("no"));
+        assert_eq!(poor.message, "Pas encore : input.inventory.iron_ingot >= 3");
+        assert!(run(needs, json!({ "inventory": { "stick": 4, "iron_ingot": 3 } })).outputs.contains_key("yes"));
+        assert!(run("", json!({ "inventory": {} })).outputs.contains_key("yes"), "sans besoin : comme avant");
+        assert_eq!(run(needs, json!({ "inventory": { "iron_pickaxe": 1 } })).message, "Non", "déjà atteint");
+        assert!(!run("input.nulle.part >= 1", json!({ "inventory": {} })).ok, "une faute se voit");
     }
 
     #[test]

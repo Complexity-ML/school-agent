@@ -33,6 +33,14 @@ export function fuelFor(items, count) {
   return null;
 }
 
+// Fuel, and a furnace: its own, the one in its house, or the stone to make one.
+export function canSmelt(bot) {
+  const items = bot.inventory?.items?.() ?? [];
+  const count = (name) => items.reduce((n, i) => n + (i.name === name ? i.count : 0), 0);
+  const furnace = count("furnace") > 0 || count("cobblestone") >= 8 || Boolean(bot.hasHomeFurnace?.());
+  return furnace && Boolean(fuelFor(items, 1));
+}
+
 export async function smelt(bot, wanted, count, { home, shouldStop = () => false }) {
   const from = SMELTS[wanted];
   if (!from) throw new Error(`I can smelt these: ${SMELTED.join(", ")}.`);

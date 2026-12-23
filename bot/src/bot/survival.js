@@ -4,6 +4,8 @@
 import { headUnderWater } from "./breath.js";
 import { reaches, recoverMs } from "./fight.js";
 import pathfinderPkg from "mineflayer-pathfinder";
+import { digsLeft } from "./gallery.js";
+import { canSmelt } from "./smelt.js";
 import { familyOf, familyTotals, isA, isFamily, variants } from "./families.js";
 
 const { goals } = pathfinderPkg;
@@ -234,6 +236,9 @@ export const BUILDING = ["dirt", "cobblestone", "planks"]; // what it shelters w
 
 const carries = (bot, name) =>
   typeof bot.inventory?.items === "function" ? bot.inventory.items().reduce((n, i) => n + (i.name === name ? i.count : 0), 0) : 0;
+const carried = (bot) => bot.inventory?.items?.() ?? [];
+// What a pickaxe can mine (https://minecraft.wiki/w/Mining): 1 stone and coal, 2 iron and lapis, 3 gold and diamond.
+const PICKAXES = { wooden_pickaxe: 1, golden_pickaxe: 1, stone_pickaxe: 2, iron_pickaxe: 3, diamond_pickaxe: 4, netherite_pickaxe: 4 };
 const OFF_HAND = 45;
 export const shieldOf = (bot) => [bot.inventory?.slots?.[OFF_HAND], ...(bot.inventory?.items?.() ?? [])].find((i) => i?.name === "shield");
 
@@ -264,6 +269,9 @@ export function sensors(bot) {
       typeof bot.inventory?.items === "function" ? bot.inventory.items().reduce((n, i) => n + (BUILDING.some((b) => isA(i.name, b)) ? i.count : 0), 0) : 0,
     arrows: carries(bot, "bow") ? carries(bot, "arrow") : 0,
     hasShield: Boolean(shieldOf(bot)),
+    pickaxe: Math.max(0, ...carried(bot).map((i) => PICKAXES[i.name] ?? 0)),
+    digs: digsLeft(bot),
+    canSmelt: canSmelt(bot),
     sheltered: Boolean(bot.sheltered),
     health,
     hurt: health <= 10,
@@ -569,6 +577,17 @@ function trip(bot, goal, what, timeoutMs, watch = true) {
       (error) => end(error),
     );
   });
+}
+
+// Water counts as a block one can break, 100 times harder than dirt: where a block had been flooded, the
+// bot scraped at the water for minutes and sank. Whoever asks, there is nothing left to dig there.
+export function neverDigWater(bot) {
+  const dig = bot.dig;
+  bot.dig = async (block, ...rest) => {
+    const now = block?.position ? bot.blockAt(block.position) : block;
+    if (now && /^(water|lava|bubble_column|air|cave_air)$/.test(now.name)) return;
+    return dig(block, ...rest);
+  };
 }
 
 // Digging with a time limit: if the server cancels the dig (block out of reach, changed meanwhile)

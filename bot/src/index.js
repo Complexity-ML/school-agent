@@ -9,7 +9,7 @@ import { startHealth } from "./classroom/health.js";
 import { Hub } from "./classroom/hub.js";
 import { startPanel } from "./classroom/panel.js";
 import { makeClientFactory } from "./agent/providers.js";
-import { botState, closeStrayWindows, fixOreSpeeds, serverReady, startReflexes, startWatch, steadyTool } from "./bot/survival.js";
+import { botState, closeStrayWindows, fixOreSpeeds, neverDigWater, serverReady, startReflexes, startWatch, steadyTool } from "./bot/survival.js";
 import { Strategies } from "./bot/strategy.js";
 import { SENSORS } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
@@ -89,6 +89,7 @@ function connect() {
       const h = homes.get();
       return h?.built ? { origin: h.origin, width: h.built.width, depth: h.built.depth, height: h.built.height } : null;
     };
+    bot.hasHomeFurnace = () => Boolean(homes.get()?.decor?.furnace);
     bot.site = () => siteOf(homes.get());
     // Where it saw what it needs while exploring.
     bot.finds = {
@@ -97,6 +98,7 @@ function connect() {
     };
     bot.strategies = strategies;
     fixOreSpeeds(bot.registry);
+    neverDigWater(bot);
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
     movements.canOpenDoors = true;

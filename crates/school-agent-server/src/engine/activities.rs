@@ -113,7 +113,8 @@ impl Activities {
         if card.kind == "condition" && input.get("sensors").is_none() {
             let rule = card.config.get("rule").and_then(Value::as_str).unwrap_or("");
             let bot_keys = ["input.sensors", "input.inventory", "input.health", "input.food", "input.position", "input.explored", "input.home", "input.strategies"];
-            if bot_keys.iter().any(|k| rule.contains(k)) {
+            let needs = card.config.get("needs").and_then(Value::as_str).unwrap_or("");
+            if bot_keys.iter().any(|k| rule.contains(k) || needs.contains(k)) {
                 if let Ok(state) = super::bot::state().await {
                     input = super::bot::with_state(input, &state);
                 }
@@ -130,8 +131,8 @@ impl Activities {
         } else {
             "ok"
         };
-        // Objectif atteint : son quota monte sur le canevas, pour le prochain cycle.
-        if card.kind == "condition" && outcome.outputs.contains_key("no") {
+        // Objectif atteint (et pas seulement remis à plus tard) : son quota monte sur le canevas, pour le prochain cycle.
+        if card.kind == "condition" && outcome.outputs.contains_key("no") && outcome.message == "Non" {
             let raised = self.rooms.get(call.project).await?.with_doc(|d| super::growth::raise(&crate::snapshot::canvas(d), &card.id));
             let entries = raised.into_iter().map(|c| Ok(("cards", c.id.clone(), serde_json::to_value(c)?))).collect::<anyhow::Result<Vec<_>>>()?;
             if !entries.is_empty() {

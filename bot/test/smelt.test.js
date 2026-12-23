@@ -40,3 +40,35 @@ test("an ore takes the time the game asks for", () => {
   const ore = prismarineBlock(registry).fromStateId(registry.blocksByName.iron_ore.defaultState, 0);
   assert.equal(ore.digTime(registry.itemsByName.stone_pickaxe.id, false, false, false, [], {}), 1150);
 });
+
+test("it can smelt with fuel and a furnace, its own, at home or in stone still to craft", async () => {
+  const { canSmelt } = await import("../src/bot/smelt.js");
+  const bag = (items, home = false) => ({ inventory: { items: () => items.map(([name, count]) => ({ name, count })) }, hasHomeFurnace: () => home });
+  assert.equal(canSmelt(bag([["coal", 1]])), false, "no furnace");
+  assert.equal(canSmelt(bag([["cobblestone", 8]])), false, "no fuel");
+  assert.equal(
+    canSmelt(
+      bag([
+        ["coal", 1],
+        ["cobblestone", 8],
+      ]),
+    ),
+    true,
+  );
+  assert.equal(canSmelt(bag([["birch_planks", 1]], true)), true);
+});
+
+test("a worn pickaxe no longer counts as ready for the mine", async () => {
+  const { digsLeft, notReadyToMine } = await import("../src/bot/gallery.js");
+  const bot = {
+    health: 20,
+    inventory: {
+      items: () => [
+        { name: "stone_pickaxe", maxDurability: 131, durabilityUsed: 60 },
+        { name: "wooden_pickaxe", maxDurability: 59 },
+      ],
+    },
+  };
+  assert.equal(digsLeft(bot), 71);
+  assert.match(notReadyToMine(bot), /good stone pickaxe/);
+});
