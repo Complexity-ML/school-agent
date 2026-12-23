@@ -14,7 +14,9 @@ export function startPanel({ port, viewerPort, thirdPersonPort, hub, teacher, st
   // Refuse requests whose Host is not local (protects against DNS rebinding).
   app.use((req, res, next) => {
     const host = (req.headers.host ?? "").split(":")[0];
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return res.status(403).send("Local access only.");
+    // The School Agent server in Docker reaches this machine under Docker's own name, for MCP only.
+    const docker = host === "host.docker.internal" && req.path === "/mcp";
+    if (!docker && !["localhost", "127.0.0.1", "[::1]"].includes(host)) return res.status(403).send("Local access only.");
     next();
   });
 

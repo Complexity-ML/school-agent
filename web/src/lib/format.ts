@@ -1,12 +1,13 @@
+import { locale, t } from "@/i18n";
 /** Libellés et dates communs aux écrans. */
 export const RUN_STATUS: Record<string, string> = {
-  running: "En cours",
-  ok: "Réussie",
-  error: "Erreur",
-  incident: "Incident",
-  stopped: "Arrêtée",
-  waiting: "En attente",
-  refused: "Refusée",
+  running: t("En cours"),
+  ok: t("Réussie"),
+  error: t("Erreur"),
+  incident: t("Incident"),
+  stopped: t("Arrêtée"),
+  waiting: t("En attente"),
+  refused: t("Refusée"),
 };
 
 export type Tone = "ok" | "error" | "warn" | "busy" | "muted";
@@ -29,7 +30,7 @@ export const TONE_CLASS: Record<Tone, string> = {
   muted: "border-border bg-muted text-muted-foreground",
 };
 
-const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 
 /** « il y a 5 minutes », « hier »… */
 export function ago(date: string | number | null | undefined): string {
@@ -37,11 +38,11 @@ export function ago(date: string | number | null | undefined): string {
   const d = typeof date === "number" ? date : new Date(date).getTime();
   const s = Math.round((d - Date.now()) / 1000);
   const abs = Math.abs(s);
-  if (abs < 45) return "à l'instant";
+  if (abs < 45) return t("à l'instant");
   if (abs < 3600) return rtf.format(Math.round(s / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(s / 3600), "hour");
   if (abs < 86400 * 30) return rtf.format(Math.round(s / 86400), "day");
-  return new Date(d).toLocaleDateString("fr-FR");
+  return new Date(d).toLocaleDateString(locale);
 }
 
-export const ROLE_LABEL = { owner: "Propriétaire", admin: "Admin", editor: "Éditeur", reader: "Lecteur" } as const;
+export const ROLE_LABEL = { owner: t("Propriétaire"), admin: t("Admin"), editor: t("Éditeur"), reader: t("Lecteur") } as const;

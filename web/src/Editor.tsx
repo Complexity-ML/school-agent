@@ -45,6 +45,7 @@ import type { Wire } from "./types/generated/Wire";
 import type { WireCheck } from "./types/generated/WireCheck";
 import { groupColumns, subscriptions, zoneActivity } from "./zones";
 import type { Zone } from "./types/generated/Zone";
+import { t } from "@/i18n";
 
 /** En dessous de ce zoom, le canevas passe au niveau « Zones ». */
 const ZONES_LEVEL_ZOOM = 0.4;
@@ -56,14 +57,20 @@ const nodeTypes = { card: CardNodeView, zone: ZoneNodeView };
 /** Entrée de la carte Agent où se branchent ses outils (school_agent_core::wires). */
 const TOOLS_PORT = "tools";
 
+/** Textes d'exemple du catalogue (« Fabrique une pioche en bois. ») dans la langue de l'interface. */
+function localDefaults(kind: CardKind): CardInstance["config"] {
+  const texts = kind.config.filter((f) => typeof f.default === "string" && ["text", "long_text"].includes(f.kind.type));
+  return Object.fromEntries(texts.filter((f) => t(f.default as string) !== f.default).map((f) => [f.key, t(f.default as string)]));
+}
+
 /** Carte d'un type retiré de School Agent : affichée telle quelle pour pouvoir la supprimer. */
 function removedKind(id: string, wires: Wire[]): CardKind {
   const ports = (list: string[]) => [...new Set(list)].map((p) => ({ id: p, label: p, port_type: "event" as const }));
   return {
     id: "removed",
     family: "logic",
-    label: "Carte retirée · à supprimer",
-    description: "Ce type de carte n’existe plus dans School Agent.",
+    label: t("Carte retirée · à supprimer"),
+    description: t("Ce type de carte n’existe plus dans School Agent."),
     icon: "flow",
     inputs: ports(wires.filter((w) => w.target === id).map((w) => w.targetPort)),
     outputs: ports(wires.filter((w) => w.source === id).map((w) => w.sourcePort)),
@@ -102,17 +109,16 @@ export function Editor({ projectId }: { projectId: string }) {
     return (
       <div className="mx-auto max-w-lg p-10">
         <Alert variant="destructive">
-          <AlertTitle>Impossible d'ouvrir le projet</AlertTitle>
+          <AlertTitle>{t("Impossible d'ouvrir le projet")}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
         <Button variant="outline" className="mt-4" asChild>
           <a href="#/">
-            <ArrowLeftIcon /> Mes projets
-          </a>
+            <ArrowLeftIcon />{t(" Mes projets")}</a>
         </Button>
       </div>
     );
-  if (!catalog || !project || !cd) return <div className="p-10 text-center text-sm text-muted-foreground">Chargement du canevas…</div>;
+  if (!catalog || !project || !cd) return <div className="p-10 text-center text-sm text-muted-foreground">{t("Chargement du canevas…")}</div>;
   return (
     <ReactFlowProvider>
       <Canvas cd={cd} catalog={catalog} project={project} setProject={setProject} />
@@ -142,7 +148,7 @@ function Canvas({
     return ()=>{active=false;clearInterval(timer);window.removeEventListener("focus",load)};
   },[project.id,project.betaBounded]);
   const matches=(text:string)=>text.toLowerCase().includes(search.trim().toLowerCase());
-  const available=catalog.cards.filter(k=>palette?.builtins.includes(k.id) && matches(k.label));
+  const available=catalog.cards.filter(k=>palette?.builtins.includes(k.id) && matches(t(k.label)));
   const readonly = project.role === "reader";
   const cards = useYMap(cd.cards);
   const wires = useYMap(cd.wires);
@@ -185,7 +191,7 @@ function Canvas({
   const activity = useMemo(() => new Map(zones.map(z => [z.id, zoneActivity(z, cards, live, runsLive)])), [zones, cards, live, runsLive]);
   const links = useMemo(() => [...wires, ...subscriptions(zones, cards, wires)], [zones, cards, wires]);
 
-  const fail = useCallback((e: unknown) => toast.error(e instanceof Error ? e.message : String(e)), []);
+  const fail = useCallback((e: unknown) => toast.error(t(e instanceof Error ? e.message : String(e))), []);
   const notify = useCallback((text: string) => toast.warning(text), []);
 
   const run = useCallback(
@@ -196,7 +202,7 @@ function Canvas({
       try {
         payload = payloadOf(card);
       } catch {
-        notify("Les données d'essai du déclencheur ne sont pas du JSON valide.");
+        notify(t("Les données d'essai du déclencheur ne sont pas du JSON valide."));
         return;
       }
       try {
@@ -406,7 +412,7 @@ function Canvas({
     (source: string, sourcePort: string, target: string, targetPort: string) => {
       const owner = cd.cards.get(target)?.zoneId;
       if (targetPort !== TOOLS_PORT && owner && cd.zones.get(owner)?.entryCard === target) {
-        notify("Cette entrée écoute déjà un événement. Retirez l’abonnement dans la zone.");
+        notify(t("Cette entrée écoute déjà un événement. Retirez l’abonnement dans la zone."));
         return;
       }
       const id = `w_${source}_${sourcePort}_${target}_${targetPort}`;
@@ -459,7 +465,7 @@ function Canvas({
       const bridge = check.bridge && palette?.builtins.includes(check.bridge) ? kindOf(check.bridge) : undefined;
       toast.warning(check.reason, {
         duration: bridge ? 12_000 : undefined,
-        action: bridge ? { label: `Insérer « ${bridge.label} »`, onClick: () => insertBridge(conn, bridge.id) } : undefined,
+        action: bridge ? { label: t("Insérer « {0} »", t(bridge.label)), onClick: () => insertBridge(conn, bridge.id) } : undefined,
       });
     },
     [cd, portType, addWire, kindOf, insertBridge, palette],
@@ -479,7 +485,7 @@ function Canvas({
     const all = Array.from(cd.cards.values());
     const after = (selectedCard && cd.cards.get(selectedCard.id)) || all.reduce<CardInstance | undefined>((a, c) => (!a || c.x > a.x ? c : a), undefined);
     const at = after ? { x: after.x + 260, y: after.y } : { x: Math.round(p.x - 100), y: Math.round(p.y - 35) };
-    const card: CardInstance = { id, kind: kindId, label: source?.label ?? kind.label, x: at.x, y: at.y, config: source?.config ?? {} };
+    const card: CardInstance = { id, kind: kindId, label: source?.label ?? kind.label, x: at.x, y: at.y, config: source?.config ?? localDefaults(kind) };
     const zone = Array.from(cd.zones.values()).find((z) => p.x >= z.x && p.x <= z.x + z.width && p.y >= z.y && p.y <= z.y + z.height);
     if (zone) card.zoneId = zone.id;
     cd.cards.set(id, card);
@@ -487,7 +493,7 @@ function Canvas({
   const addZone = () => {
     const p = viewCenter();
     const id = newId("z");
-    const z: Zone = { id, label: "Nouvelle zone", x: p.x - 200, y: p.y - 130, width: 400, height: 260, color: "#F1EFE8" };
+    const z: Zone = { id, label: t("Nouvelle zone"), x: p.x - 200, y: p.y - 130, width: 400, height: 260, color: "#F1EFE8" };
     cd.zones.set(id, z);
   };
 
@@ -527,7 +533,7 @@ function Canvas({
             ? triggers[0]
             : undefined;
     if (chosen) run(chosen.id);
-    else notify(triggers.length ? "Sélectionnez le déclencheur à exécuter." : "Ajoutez un déclencheur pour exécuter le flux.");
+    else notify(triggers.length ? t("Sélectionnez le déclencheur à exécuter.") : t("Ajoutez un déclencheur pour exécuter le flux."));
   };
 
   return (
@@ -536,17 +542,17 @@ function Canvas({
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" asChild>
-              <a href="#/" aria-label="Retour à mes projets">
+              <a href="#/" aria-label={t("Retour à mes projets")}>
                 <ArrowLeftIcon />
               </a>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Mes projets</TooltipContent>
+          <TooltipContent>{t("Mes projets")}</TooltipContent>
         </Tooltip>
         <Breadcrumb className="min-w-0">
           <BreadcrumbList className="flex-nowrap">
             <BreadcrumbItem className="hidden md:inline-flex">
-              <BreadcrumbLink href="#/">Projets</BreadcrumbLink>
+              <BreadcrumbLink href="#/">{t("Projets")}</BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator className="hidden md:inline-flex" />
             <BreadcrumbItem className="min-w-0">
@@ -554,20 +560,20 @@ function Canvas({
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        {readonly && <Badge variant="secondary">Lecture seule</Badge>}
+        {readonly && <Badge variant="secondary">{t("Lecture seule")}</Badge>}
         <Tabs
           value={level}
           onValueChange={(v) => (v === "zones" ? rf.fitView({ maxZoom: 0.35, duration: 300 }) : rf.zoomTo(1, { duration: 300 }))}
         >
           <TabsList>
-            <TabsTrigger value="zones">Zones</TabsTrigger>
-            <TabsTrigger value="cards">Cartes</TabsTrigger>
+            <TabsTrigger value="zones">{t("Zones")}</TabsTrigger>
+            <TabsTrigger value="cards">{t("Cartes")}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="flex-1" />
         <Badge variant="outline" className={connected ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
           <span className={`size-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-destructive"}`} />
-          {connected ? "Synchronisé" : "Hors ligne"}
+          {connected ? t("Synchronisé") : t("Hors ligne")}
         </Badge>
         <div className="hidden -space-x-2 lg:flex">
           {[{ clientId: -1, name: cd.user.name + " (vous)", color: cd.user.color }, ...peers].map((p) => (
@@ -586,27 +592,22 @@ function Canvas({
         {!readonly && (
           <>
             <Separator orientation="vertical" className="h-6" />
-            <div className="flex items-center gap-2" title="Cartes de commande, Bornes et Vérification : séquences validées par paliers">
+            <div className="flex items-center gap-2" title={t("Cartes de commande, Bornes et Vérification : séquences validées par paliers")}>
               <Switch id="beta-bounded" checked={project.betaBounded} onCheckedChange={toggleBeta} />
-              <Label htmlFor="beta-bounded" className="hidden text-xs whitespace-nowrap 2xl:inline">
-                Automatisation bornée
-              </Label>
-              <Badge variant="outline" className="border-rose-300 text-rose-700 dark:border-rose-800 dark:text-rose-300">
-                bêta
-              </Badge>
+              <Label htmlFor="beta-bounded" className="hidden text-xs whitespace-nowrap 2xl:inline">{t("Automatisation bornée")}</Label>
+              <Badge variant="outline" className="border-rose-300 text-rose-700 dark:border-rose-800 dark:text-rose-300">{t("bêta")}</Badge>
             </div>
             {activeRuns.length > 0 && (
-              <Button variant="destructive" onClick={() => stop()} title="Arrêter toutes les exécutions en cours du projet">
-                <SquareIcon /> Tout arrêter ({activeRuns.length})
+              <Button variant="destructive" onClick={() => stop()} title={t("Arrêter toutes les exécutions en cours du projet")}>
+                <SquareIcon />{t(" Tout arrêter (")}{activeRuns.length})
               </Button>
             )}
             <Button
               disabled={engineReady === false}
               onClick={triggerToRun}
-              title={engineReady === false ? "Le moteur d'exécution (Temporal) n'est pas connecté" : "Exécuter le flux depuis le déclencheur"}
+              title={engineReady === false ? t("Le moteur d'exécution (Temporal) n'est pas connecté") : t("Exécuter le flux depuis le déclencheur")}
             >
-              <PlayIcon /> Exécuter
-            </Button>
+              <PlayIcon />{t(" Exécuter")}</Button>
           </>
         )}
         <ThemeToggle />
@@ -617,58 +618,51 @@ function Canvas({
           <aside className="flex w-56 shrink-0 flex-col border-r bg-sidebar">
             <div className="grid gap-1.5 border-b p-2">
               <Button variant="outline" size="sm" onClick={addZone} className="justify-start">
-                <PlusIcon /> Zone
-              </Button>
+                <PlusIcon />{t(" Zone")}</Button>
               {!zones.length && cards.length > 0 && (
-                <Button variant="outline" size="sm" onClick={organize} className="justify-start" title="Regrouper les cartes en place, sans modifier les fils">
-                  <LayoutGridIcon /> Organiser en zones
-                </Button>
+                <Button variant="outline" size="sm" onClick={organize} className="justify-start" title={t("Regrouper les cartes en place, sans modifier les fils")}>
+                  <LayoutGridIcon />{t(" Organiser en zones")}</Button>
               )}
               <Button variant="ghost" size="sm" asChild className="justify-start text-muted-foreground">
                 <a href={"#/services/" + project.id}>
-                  <ServerIcon /> Services
-                </a>
+                  <ServerIcon />{t(" Services")}</a>
               </Button>
-              <Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher une carte" aria-label="Rechercher une carte" className="h-8"/>
+              <Input value={search} onChange={e=>setSearch(e.target.value)} placeholder={t("Rechercher une carte")} aria-label={t("Rechercher une carte")} className="h-8"/>
             </div>
             <ScrollArea className="min-h-0 flex-1">
               <div className="p-2">
-                {palette?.sources.length===0 && <div className="mb-3 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  Aucun service associé
-                  <a className="mt-2 block font-medium text-foreground underline" href={"#/services/"+project.id}>Associer un service</a>
+                {palette?.sources.length===0 && <div className="mb-3 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{t("Aucun service associé")}<a className="mt-2 block font-medium text-foreground underline" href={"#/services/"+project.id}>{t("Associer un service")}</a>
                 </div>}
-                {!palette && <p className="p-2 text-xs text-muted-foreground">Palette indisponible · actualisation automatique</p>}
+                {!palette && <p className="p-2 text-xs text-muted-foreground">{t("Palette indisponible · actualisation automatique")}</p>}
                 {palette?.sources.map(source=><div className="mb-3" key={source.id}>
                   <div className="flex items-center gap-1.5 px-2 pt-2 text-xs font-semibold"><Icon name={serviceIcon(source.kind)} size={13}/>{source.name}</div>
                   {source.error && <p className="p-2 text-xs text-destructive">{source.error}</p>}
                   {source.cards.filter(c=>matches(c.label+" "+source.name)).slice(0,100).map(c=>
                     <Button key={c.config.capabilityId} disabled={!c.kind} variant="ghost" className="h-auto w-full justify-start px-2 py-2" onClick={()=>addCard(c.kind,c)} title={c.config.capabilityId}>
                       <span className="card-icon" style={{background:operationIcon(c.config.capabilityId,c.access).color}}><Icon name={operationIcon(c.config.capabilityId,c.access).icon} size={12} color="#fff"/></span><span className="min-w-0 text-left"><span className="block truncate">{c.label}</span>
-                      <span className="block truncate text-[11px] font-normal text-muted-foreground">{c.kind==="source_event"&&!palette.inbound?"Événement · test manuel":c.mode}</span></span>
+                      <span className="block truncate text-[11px] font-normal text-muted-foreground">{c.kind==="source_event"&&!palette.inbound?t("Événement · test manuel"):c.mode}</span></span>
                     </Button>)}
-                  {source.cards.length>100 && <div className="p-2 text-xs text-muted-foreground">100 résultats maximum. Affinez la recherche.</div>}
+                  {source.cards.length>100 && <div className="p-2 text-xs text-muted-foreground">{t("100 résultats maximum. Affinez la recherche.")}</div>}
                 </div>)}
-                {!readonly && catalog.objectives.some((o) => matches(o.label)) && (
+                {!readonly && catalog.objectives.some((o) => matches(t(o.label))) && (
                   <div className="mb-2">
-                    <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR.minecraft }}>
-                      Objectifs
-                    </div>
-                    <p className="px-2 pb-1 text-[11px] text-muted-foreground">Une zone toute faite, à la suite du dernier objectif. Le premier ajoute un cycle chaque minute.</p>
+                    <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR.minecraft }}>{t("Objectifs")}</div>
+                    <p className="px-2 pb-1 text-[11px] text-muted-foreground">{t("Une zone toute faite, à la suite du dernier objectif. Le premier ajoute un cycle chaque minute.")}</p>
                     {catalog.objectives
-                      .filter((o) => matches(o.label))
+                      .filter((o) => matches(t(o.label)))
                       .map((o) => (
                         <Button
                           key={o.id}
                           variant="ghost"
                           size="sm"
                           className="w-full justify-start font-normal"
-                          title={`${o.description} Règle : ${o.rule}`}
-                          onClick={() => api.addObjective(project.id, o.id).then(() => toast.success(`Objectif « ${o.label} » ajouté`), fail)}
+                          title={t("{0} Règle : {1}", t(o.description), o.rule)}
+                          onClick={() => api.addObjective(project.id, o.id).then(() => toast.success(t("Objectif « {0} » ajouté", t(o.label))), fail)}
                         >
                           <span className="card-icon" style={{ background: FAMILY_COLOR.minecraft }}>
                             <FlagIcon size={12} color="#fff" />
                           </span>
-                          <span className="truncate">{o.label}</span>
+                          <span className="truncate">{t(o.label)}</span>
                         </Button>
                       ))}
                   </div>
@@ -678,7 +672,7 @@ function Canvas({
                   .map((f) => (
                     <div key={f.id} className="mb-2">
                       <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR[f.id] }}>
-                        {f.label}
+                        {t(f.label)}
                       </div>
                       {available
                         .filter((c) => c.family === f.id && (project.betaBounded || !c.beta))
@@ -689,12 +683,12 @@ function Canvas({
                             size="sm"
                             className="w-full justify-start font-normal"
                             onClick={() => addCard(c.id)}
-                            title={c.description}
+                            title={t(c.description)}
                           >
                             <span className="card-icon" style={{ background: FAMILY_COLOR[c.family] }}>
                               <Icon name={c.icon} size={12} color="#fff" />
                             </span>
-                            <span className="truncate">{c.label}</span>
+                            <span className="truncate">{t(c.label)}</span>
                           </Button>
                         ))}
                     </div>
@@ -703,7 +697,7 @@ function Canvas({
                 <div className="grid gap-1 px-2 pb-2 text-xs text-muted-foreground">
                   {catalog.portTypes.map((p) => (
                     <div key={p.id} className="flex items-center gap-2">
-                      <span className="inline-block h-[3px] w-4 rounded" style={{ background: p.color }} /> {p.label}
+                      <span className="inline-block h-[3px] w-4 rounded" style={{ background: p.color }} /> {t(p.label)}
                     </div>
                   ))}
                 </div>
@@ -759,7 +753,7 @@ function Canvas({
           <BotCamera projectId={project.id} readonly={readonly} />
           {cards.length === 0 && zones.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center text-sm text-muted-foreground">
-              {readonly ? "Ce projet est vide." : "Ajoutez une zone ou une carte depuis la palette de gauche."}
+              {readonly ? t("Ce projet est vide.") : t("Ajoutez une zone ou une carte depuis la palette de gauche.")}
             </div>
           )}
           {!readonly && pending.length > 0 && (
@@ -768,7 +762,7 @@ function Canvas({
                 <Card key={p.id} size="sm" className="shadow-lg ring-violet-400 dark:ring-violet-700">
                   <CardHeader>
                     <CardTitle className="text-sm font-normal">
-                      <strong>{p.proposedBy}</strong> propose d'exécuter <strong>« {cd.cards.get(p.trigger)?.label ?? p.trigger} »</strong>
+                      <strong>{p.proposedBy}</strong>{t(" propose d'exécuter ")}<strong>« {t(cd.cards.get(p.trigger)?.label ?? p.trigger)} »</strong>
                     </CardTitle>
                     <CardDescription>{p.reason}</CardDescription>
                   </CardHeader>
@@ -778,12 +772,8 @@ function Canvas({
                     </CardContent>
                   )}
                   <CardFooter className="gap-2">
-                    <Button size="sm" onClick={() => api.decideProposal(project.id, p.id, true).catch(fail)}>
-                      Approuver et exécuter
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => api.decideProposal(project.id, p.id, false).catch(fail)}>
-                      Refuser
-                    </Button>
+                    <Button size="sm" onClick={() => api.decideProposal(project.id, p.id, true).catch(fail)}>{t("Approuver et exécuter")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => api.decideProposal(project.id, p.id, false).catch(fail)}>{t("Refuser")}</Button>
                   </CardFooter>
                 </Card>
               ))}

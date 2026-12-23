@@ -1,6 +1,7 @@
 import type { CardKind } from "./types/generated/CardKind";
 import type { CardFamily } from "./types/generated/CardFamily";
 import type { PortType } from "./types/generated/PortType";
+import { locale, t } from "@/i18n";
 
 export type Catalog = {
   cards: CardKind[];
@@ -54,7 +55,7 @@ async function json<T>(res: Response): Promise<T> {
     } catch {
       /* texte brut */
     }
-    throw new Error(msg || `Erreur ${res.status}`);
+    throw new Error(msg || t("Erreur {0}", res.status));
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -129,4 +130,4 @@ export const api = {
 export const wsBase = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 export const euro = (n: number) =>
-  n.toLocaleString("fr-FR", { minimumFractionDigits: n < 100 ? 2 : 0, maximumFractionDigits: n < 100 ? 2 : 0 }) + " €";
+  n.toLocaleString(locale, { minimumFractionDigits: n < 100 ? 2 : 0, maximumFractionDigits: n < 100 ? 2 : 0 }) + " €";

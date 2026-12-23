@@ -15,6 +15,7 @@ import { AdminPage } from "./pages/Admin";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { t } from "@/i18n";
 
 function useHashRoute() {
   const [hash, setHash] = useState(location.hash);
@@ -50,7 +51,7 @@ function App() {
     return (
       <div className="mx-auto max-w-md p-10">
         <Alert variant="destructive">
-          <AlertTitle>Serveur injoignable</AlertTitle>
+          <AlertTitle>{t("Serveur injoignable")}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       </div>

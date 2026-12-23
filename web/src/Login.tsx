@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 
 /** Écran de connexion : email + mot de passe, Google, GitHub. */
 export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
@@ -24,7 +25,7 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
       else await api.signup(email, password, invite || undefined);
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(t(e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -44,8 +45,8 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
         </a>
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-xl">{login ? "Connexion" : "Créer un compte"}</CardTitle>
-            <CardDescription>Programmez votre agent Minecraft avec des cartes.</CardDescription>
+            <CardTitle className="text-xl">{login ? t("Connexion") : t("Créer un compte")}</CardTitle>
+            <CardDescription>{t("Programmez votre agent Minecraft avec des cartes.")}</CardDescription>
           </CardHeader>
           <CardContent>
             <form
@@ -60,16 +61,16 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
                     <Field>
                       {google && (
                         <Button variant="outline" type="button" asChild>
-                          <a href="/auth/google">Continuer avec Google</a>
+                          <a href="/auth/google">{t("Continuer avec Google")}</a>
                         </Button>
                       )}
                       {github && (
                         <Button variant="outline" type="button" asChild>
-                          <a href="/auth/github">Continuer avec GitHub</a>
+                          <a href="/auth/github">{t("Continuer avec GitHub")}</a>
                         </Button>
                       )}
                     </Field>
-                    <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">ou avec votre email</FieldSeparator>
+                    <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">{t("ou avec votre email")}</FieldSeparator>
                   </>
                 )}
                 {error && (
@@ -78,11 +79,11 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
                   </Alert>
                 )}
                 <Field>
-                  <FieldLabel htmlFor="email">Email</FieldLabel>
-                  <Input id="email" type="email" required autoComplete="email" placeholder="vous@exemple.fr" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <FieldLabel htmlFor="email">{t("Email")}</FieldLabel>
+                  <Input id="email" type="email" required autoComplete="email" placeholder={t("vous@exemple.fr")} value={email} onChange={(e) => setEmail(e.target.value)} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="password">Mot de passe</FieldLabel>
+                  <FieldLabel htmlFor="password">{t("Mot de passe")}</FieldLabel>
                   <Input
                     id="password"
                     type="password"
@@ -92,20 +93,20 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
-                  {!login && <FieldDescription>8 caractères minimum.</FieldDescription>}
+                  {!login && <FieldDescription>{t("8 caractères minimum.")}</FieldDescription>}
                 </Field>
                 {!login && me.inviteRequired && (
                   <Field>
-                    <FieldLabel htmlFor="invite">Code d'invitation</FieldLabel>
+                    <FieldLabel htmlFor="invite">{t("Code d'invitation")}</FieldLabel>
                     <Input id="invite" required autoComplete="off" value={invite} onChange={(e) => setInvite(e.target.value)} />
                   </Field>
                 )}
                 <Field>
                   <Button type="submit" disabled={busy}>
-                    {login ? "Se connecter" : "Créer mon compte"}
+                    {login ? t("Se connecter") : t("Créer mon compte")}
                   </Button>
                   <FieldDescription className="text-center">
-                    {login ? "Pas encore de compte ? " : "Vous avez déjà un compte ? "}
+                    {login ? t("Pas encore de compte ? ") : t("Vous avez déjà un compte ? ")}
                     <a
                       href="#"
                       onClick={(e) => {
@@ -114,7 +115,7 @@ export function Login({ me, onDone }: { me: Me; onDone: () => void }) {
                         setMode(login ? "signup" : "login");
                       }}
                     >
-                      {login ? "Créer un compte" : "Se connecter"}
+                      {login ? t("Créer un compte") : t("Se connecter")}
                     </a>
                   </FieldDescription>
                 </Field>

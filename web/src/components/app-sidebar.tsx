@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronsUpDownIcon, PlugIcon, FolderKanbanIcon, KeyRoundIcon, LogOutIcon, MonitorIcon, MoonIcon, ServerIcon, ShieldIcon, SunIcon, UsersIcon } from "lucide-react";
+import { ChevronsUpDownIcon, PlugIcon, FolderKanbanIcon, KeyRoundIcon, LanguagesIcon, LogOutIcon, MonitorIcon, MoonIcon, ServerIcon, ShieldIcon, SunIcon, UsersIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { api, type User } from "@/api";
 import { PasswordDialog } from "@/components/password-dialog";
@@ -31,14 +31,15 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { lang, setLang, t, type Lang } from "@/i18n";
 
 export type Section = "projects" | "services" | "teams" | "connectors" | "admin";
 
 const NAV: { id: Section; label: string; href: string; icon: typeof FolderKanbanIcon }[] = [
-  { id: "projects", label: "Mes projets", href: "#/", icon: FolderKanbanIcon },
-  { id: "services", label: "Services", href: "#/services", icon: ServerIcon },
-  { id: "connectors", label: "Connecteurs", href: "#/connectors", icon: PlugIcon },
-  { id: "teams", label: "Équipes", href: "#/teams", icon: UsersIcon },
+  { id: "projects", label: t("Mes projets"), href: "#/", icon: FolderKanbanIcon },
+  { id: "services", label: t("Services"), href: "#/services", icon: ServerIcon },
+  { id: "connectors", label: t("Connecteurs"), href: "#/connectors", icon: PlugIcon },
+  { id: "teams", label: t("Équipes"), href: "#/teams", icon: UsersIcon },
 ];
 
 export function AppSidebar({ user, active, onLogout }: { user: User; active: Section; onLogout: () => void }) {
@@ -52,7 +53,7 @@ export function AppSidebar({ user, active, onLogout }: { user: User; active: Sec
                 <img src="/logo.svg" alt="" className="size-8 shrink-0" />
                 <div className="grid flex-1 text-left leading-tight">
                   <span className="truncate font-semibold">School Agent</span>
-                  <span className="truncate text-xs text-muted-foreground">Agents Minecraft pour la classe</span>
+                  <span className="truncate text-xs text-muted-foreground">{t("Agents Minecraft pour la classe")}</span>
                 </div>
               </a>
             </SidebarMenuButton>
@@ -61,7 +62,7 @@ export function AppSidebar({ user, active, onLogout }: { user: User; active: Sec
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Espace de travail</SidebarGroupLabel>
+          <SidebarGroupLabel>{t("Espace de travail")}</SidebarGroupLabel>
           <SidebarMenu>
             {NAV.map((n) => (
               <SidebarMenuItem key={n.id}>
@@ -77,13 +78,13 @@ export function AppSidebar({ user, active, onLogout }: { user: User; active: Sec
         </SidebarGroup>
         {user.isAdmin && (
           <SidebarGroup>
-            <SidebarGroupLabel>Administration</SidebarGroupLabel>
+            <SidebarGroupLabel>{t("Administration")}</SidebarGroupLabel>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={active === "admin"} tooltip="Comptes">
+                <SidebarMenuButton asChild isActive={active === "admin"} tooltip={t("Comptes")}>
                   <a href="#/admin">
                     <ShieldIcon />
-                    <span>Comptes</span>
+                    <span>{t("Comptes")}</span>
                   </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -116,7 +117,7 @@ function NavUser({ user, onLogout }: { user: User; onLogout: () => void }) {
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">{user.email}</span>
-                  <span className="truncate text-xs text-muted-foreground">{user.isAdmin ? "Administrateur" : "Membre"}</span>
+                  <span className="truncate text-xs text-muted-foreground">{user.isAdmin ? t("Administrateur") : t("Membre")}</span>
                 </div>
                 <ChevronsUpDownIcon className="ml-auto size-4" />
               </SidebarMenuButton>
@@ -125,31 +126,36 @@ function NavUser({ user, onLogout }: { user: User; onLogout: () => void }) {
               <DropdownMenuLabel className="font-normal">
                 <div className="grid text-sm leading-tight">
                   <span className="truncate font-medium">{user.email}</span>
-                  <span className="truncate text-xs text-muted-foreground">{user.isAdmin ? "Administrateur de l'instance" : "Membre"}</span>
+                  <span className="truncate text-xs text-muted-foreground">{user.isAdmin ? t("Administrateur de l'instance") : t("Membre")}</span>
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem onSelect={() => setPassword(true)}>
-                  <KeyRoundIcon />
-                  Changer le mot de passe
-                </DropdownMenuItem>
+                  <KeyRoundIcon />{t("Changer le mot de passe")}</DropdownMenuItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    <SunIcon />
-                    Thème
-                  </DropdownMenuSubTrigger>
+                    <SunIcon />{t("Thème")}</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
                       <DropdownMenuRadioItem value="light">
-                        <SunIcon /> Clair
-                      </DropdownMenuRadioItem>
+                        <SunIcon />{t(" Clair")}</DropdownMenuRadioItem>
                       <DropdownMenuRadioItem value="dark">
-                        <MoonIcon /> Sombre
-                      </DropdownMenuRadioItem>
+                        <MoonIcon />{t(" Sombre")}</DropdownMenuRadioItem>
                       <DropdownMenuRadioItem value="system">
-                        <MonitorIcon /> Système
-                      </DropdownMenuRadioItem>
+                        <MonitorIcon />{t(" Système")}</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <LanguagesIcon />
+                    {t("Langue")}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup value={lang} onValueChange={(v) => setLang(v as Lang)}>
+                      <DropdownMenuRadioItem value="en">English (US)</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="fr">Français</DropdownMenuRadioItem>
                     </DropdownMenuRadioGroup>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
@@ -161,9 +167,7 @@ function NavUser({ user, onLogout }: { user: User; onLogout: () => void }) {
                   onLogout();
                 }}
               >
-                <LogOutIcon />
-                Se déconnecter
-              </DropdownMenuItem>
+                <LogOutIcon />{t("Se déconnecter")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarMenuItem>

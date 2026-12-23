@@ -10,6 +10,7 @@ import type { PortSpec } from "./types/generated/PortSpec";
 import type { ZoneActivity } from "./zones";
 import type { Zone } from "./types/generated/Zone";
 import type { BoundsLive, CardLive } from "./collab";
+import { t } from "@/i18n";
 
 export type CardNodeData = {
   card: CardInstance;
@@ -28,14 +29,14 @@ export type ZoneNodeData = {
 };
 
 export const STATUS_LABEL: Record<string, string> = {
-  running: "En cours",
+  running: t("En cours"),
   ok: "OK",
-  error: "Erreur",
-  incident: "Incident",
-  waiting: "En attente",
-  refused: "Refusé",
-  stopped: "Arrêté",
-  skipped: "Ignoré",
+  error: t("Erreur"),
+  incident: t("Incident"),
+  waiting: t("En attente"),
+  refused: t("Refusé"),
+  stopped: t("Arrêté"),
+  skipped: t("Ignoré"),
 };
 
 function BoundsView({ card, bounds }: { card: CardInstance; bounds?: BoundsLive }) {
@@ -55,15 +56,14 @@ function BoundsView({ card, bounds }: { card: CardInstance; bounds?: BoundsLive 
         ))}
       </div>
       <div className="bounds-stats">
-        <span title="Séquences réussies au total">Confiance {st?.confidence ?? 0}</span>
-        <span className={st?.incidents ? "bad" : ""}>Incidents {st?.incidents ?? 0}</span>
+        <span title={t("Séquences réussies au total")}>{t("Confiance ")}{st?.confidence ?? 0}</span>
+        <span className={st?.incidents ? "bad" : ""}>{t("Incidents ")}{st?.incidents ?? 0}</span>
         {bounds && (
           <span>
-            {bounds.processed} traités · {bounds.remaining} restants
-          </span>
+            {bounds.processed}{t(" traités · ")}{bounds.remaining}{t(" restants")}</span>
         )}
       </div>
-      {st?.needsApproval && <div className="bounds-human">Validation humaine requise</div>}
+      {st?.needsApproval && <div className="bounds-human">{t("Validation humaine requise")}</div>}
     </div>
   );
 }
@@ -88,40 +88,36 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
           <Icon name={op?.icon ?? kind.icon} size={14} color="#fff" />
         </span>
         <div className="card-titles">
-          <div className="card-title">{card.label}</div>
-          <div className="card-kind">{kind.label}{card.config.receive === true ? " · réception activée" : ""}</div>
+          <div className="card-title">{t(card.label)}</div>
+          <div className="card-kind">{t(kind.label)}{card.config.receive === true ? t(" · réception activée") : ""}</div>
         </div>
         {kind.writes_externally && (
-          <span className="lock" title="Écrit vers l’extérieur : validation humaine">
+          <span className="lock" title={t("Écrit vers l’extérieur : validation humaine")}>
             <Icon name="lock" size={11} />
           </span>
         )}
       </div>
-      {kind.beta && <span className="beta-tag corner">bêta</span>}
+      {kind.beta && <span className="beta-tag corner">{t("bêta")}</span>}
       {kind.id === "bounds" && <BoundsView card={card} bounds={bounds} />}
       {live && (
-        <div className={`card-status ${status}`} title={live.message}>
-          <strong>{STATUS_LABEL[live.status] ?? live.status}</strong> {live.message}
+        <div className={`card-status ${status}`} title={t(live.message)}>
+          <strong>{STATUS_LABEL[live.status] ?? live.status}</strong> {t(live.message)}
         </div>
       )}
       {status === "waiting" && live && !live.message.startsWith("Contrôle qualité du lot") && onDecide && (
         <div className="nodrag mt-2 flex gap-1.5">
-          <Button size="xs" onClick={() => onDecide(card.id, live.runId, true)}>
-            Valider
-          </Button>
-          <Button size="xs" variant="outline" onClick={() => onDecide(card.id, live.runId, false)}>
-            Refuser
-          </Button>
+          <Button size="xs" onClick={() => onDecide(card.id, live.runId, true)}>{t("Valider")}</Button>
+          <Button size="xs" variant="outline" onClick={() => onDecide(card.id, live.runId, false)}>{t("Refuser")}</Button>
         </div>
       )}
       {/* Comme dans n8n, les outils se branchent sous l'agent, par le haut des cartes prêtées. */}
       {kind.inputs.filter(isTool).map((p) => (
-        <Handle key={p.id} id={p.id} type="target" position={Position.Bottom} title={p.label} style={{ borderColor: colorOf(portColor, p.port_type) }} className="port port-in port-tool">
-          <span className="port-label">{p.label}</span>
+        <Handle key={p.id} id={p.id} type="target" position={Position.Bottom} title={t(p.label)} style={{ borderColor: colorOf(portColor, p.port_type) }} className="port port-in port-tool">
+          <span className="port-label">{t(p.label)}</span>
         </Handle>
       ))}
       {kind.outputs.filter(isTool).map((p) => (
-        <Handle key={p.id} id={p.id} type="source" position={Position.Top} title={p.label} style={{ background: colorOf(portColor, p.port_type) }} className="port port-out port-tool" />
+        <Handle key={p.id} id={p.id} type="source" position={Position.Top} title={t(p.label)} style={{ background: colorOf(portColor, p.port_type) }} className="port port-out port-tool" />
       ))}
       {inputs.map((p, i) => (
         <Handle
@@ -129,7 +125,7 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
           id={p.id}
           type="target"
           position={Position.Left}
-          title={`${p.label} (${p.port_type})`}
+          title={`${t(p.label)} (${p.port_type})`}
           style={{ top: `${((i + 1) / (inputs.length + 1)) * 100}%`, borderColor: colorOf(portColor, p.port_type) }}
           className="port port-in"
         />
@@ -140,11 +136,11 @@ export const CardNodeView = memo(({ data, selected }: NodeProps<CardNode>) => {
           id={p.id}
           type="source"
           position={Position.Right}
-          title={`${p.label} (${p.port_type})`}
+          title={`${t(p.label)} (${p.port_type})`}
           style={{ top: `${((i + 1) / (outputs.length + 1)) * 100}%`, background: colorOf(portColor, p.port_type) }}
           className="port port-out"
         >
-          {outputs.length > 1 && <span className="port-label">{p.label}</span>}
+          {outputs.length > 1 && <span className="port-label">{t(p.label)}</span>}
         </Handle>
       ))}
     </div>
@@ -167,7 +163,7 @@ export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) =
         />
       )}
       <div className="zone-head">
-        <span className="zone-label">{zone.label}</span>
+        <span className="zone-label">{t(zone.label)}</span>
         {!summary && <span className={`zone-state ${errors ? "alert" : waiting ? "waiting" : ""}`}>{state}</span>}
         <span className="zone-right">
           {onStop && running > 0 && (
@@ -179,16 +175,15 @@ export const ZoneNodeView = memo(({ id, data, selected }: NodeProps<ZoneNode>) =
                 e.stopPropagation();
                 onStop(zone.id);
               }}
-              title="Arrêter les flux entiers dont le plan inclut cette zone"
+              title={t("Arrêter les flux entiers dont le plan inclut cette zone")}
             >
-              <SquareIcon /> Arrêter
-            </Button>
+              <SquareIcon />{t(" Arrêter")}</Button>
           )}
         </span>
       </div>
       {summary && (
         <div className="zone-summary">
-          <div>{count} carte{count > 1 ? "s" : ""}</div>
+          <div>{count}{t(" carte")}{count > 1 ? "s" : ""}</div>
           <div className={running ? "health busy" : "health"}>{state}</div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
+import { t } from "@/i18n";
 
 export type TypedEdgeData = { color: string; subscription?: boolean; tool?: boolean; live: boolean; bundle?: number; items?: number };
 export type TypedEdge = Edge<TypedEdgeData, "typed">;
@@ -16,7 +17,7 @@ export const TypedEdgeView = memo((props: EdgeProps<TypedEdge>) => {
         id={id}
         path={path}
         style={{ stroke: color, strokeDasharray: data?.subscription || data?.tool ? "6 5" : undefined, strokeWidth: selected ? width + 1.5 : width, opacity: data?.bundle ? 0.7 : 1 }}
-        label={data?.bundle && data.bundle > 1 ? `${data.bundle} fils` : data?.live && data.items && data.items > 1 ? `${data.items} éléments` : undefined}
+        label={data?.bundle && data.bundle > 1 ? t("{0} fils", data.bundle) : data?.live && data.items && data.items > 1 ? t("{0} éléments", data.items) : undefined}
         labelX={lx}
         labelY={ly}
         labelStyle={{ fontSize: 11, fontWeight: 600, fill: color }}

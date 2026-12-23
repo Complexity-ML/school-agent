@@ -9,6 +9,8 @@ services:
     environment:
       DATABASE_URL: postgres://school_agent:school_agent@postgres:5432/school_agent
       TEMPORAL_ADDRESS: temporal:7233
+      # Le bot (bot/) tourne sur la machine hôte.
+      SCHOOL_AGENT_BOT_URL: ${SCHOOL_AGENT_BOT_URL:-http://host.docker.internal:3000}
       SCHOOL_AGENT_SOURCES_JSON: ${SCHOOL_AGENT_SOURCES_JSON:-}
       SCHOOL_AGENT_INBOUND_TOKEN: ${SCHOOL_AGENT_INBOUND_TOKEN:-}
       # URL publique : sert d'identifiant au serveur MCP et OAuth (https://… en production).

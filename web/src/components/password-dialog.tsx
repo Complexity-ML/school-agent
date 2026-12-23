@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 
 export function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [current, setCurrent] = useState("");
@@ -16,12 +17,12 @@ export function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     setError("");
     try {
       await api.changePassword(current, next);
-      toast.success("Mot de passe changé.");
+      toast.success(t("Mot de passe changé."));
       setCurrent("");
       setNext("");
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(t(e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -36,28 +37,24 @@ export function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           }}
         >
           <DialogHeader>
-            <DialogTitle>Changer le mot de passe</DialogTitle>
-            <DialogDescription>Le nouveau mot de passe doit faire au moins 8 caractères.</DialogDescription>
+            <DialogTitle>{t("Changer le mot de passe")}</DialogTitle>
+            <DialogDescription>{t("Le nouveau mot de passe doit faire au moins 8 caractères.")}</DialogDescription>
           </DialogHeader>
           <FieldGroup className="py-4">
             <Field>
-              <FieldLabel htmlFor="pw-current">Mot de passe actuel</FieldLabel>
+              <FieldLabel htmlFor="pw-current">{t("Mot de passe actuel")}</FieldLabel>
               <Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-              <FieldDescription>Laissez vide si vous vous connectez uniquement avec Google ou GitHub.</FieldDescription>
+              <FieldDescription>{t("Laissez vide si vous vous connectez uniquement avec Google ou GitHub.")}</FieldDescription>
             </Field>
             <Field data-invalid={!!error || undefined}>
-              <FieldLabel htmlFor="pw-next">Nouveau mot de passe</FieldLabel>
+              <FieldLabel htmlFor="pw-next">{t("Nouveau mot de passe")}</FieldLabel>
               <Input id="pw-next" type="password" required minLength={8} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
               {error && <FieldError>{error}</FieldError>}
             </Field>
           </FieldGroup>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Annuler
-            </Button>
-            <Button type="submit" disabled={busy || next.length < 8}>
-              Enregistrer
-            </Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("Annuler")}</Button>
+            <Button type="submit" disabled={busy || next.length < 8}>{t("Enregistrer")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

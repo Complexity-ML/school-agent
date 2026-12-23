@@ -3,11 +3,12 @@ import { ExternalLinkIcon, EyeOffIcon, Maximize2Icon, Minimize2Icon, SendIcon, V
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type BotEvent } from "./api";
+import { t } from "@/i18n";
 
 // Caméras du bot (prismarine-viewer, servies par bot/) : derrière le bot ou à la première personne.
 const VIEWS = {
-  behind: { label: "Derrière", url: import.meta.env.VITE_BOT_CAMERA_BEHIND ?? "http://localhost:3008" },
-  first: { label: "1re personne", url: import.meta.env.VITE_BOT_CAMERA_FIRST ?? "http://localhost:3007" },
+  behind: { label: t("Derrière"), url: import.meta.env.VITE_BOT_CAMERA_BEHIND ?? "http://localhost:3008" },
+  first: { label: t("1re personne"), url: import.meta.env.VITE_BOT_CAMERA_FIRST ?? "http://localhost:3007" },
 } as const;
 type View = keyof typeof VIEWS;
 type Size = "hidden" | "mini" | "max";
@@ -26,8 +27,8 @@ const toLine = (e: BotEvent): Line => ({
 const now = () => new Date().toISOString();
 
 const MODES: Record<Mode, { label: string; help: string }> = {
-  act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes, dans une zone nommée d’après votre message." },
-  program: { label: "Programmer", help: "L'agent pose les cartes dans une zone nommée d’après votre message, sans agir ; lancez la zone ensuite." },
+  act: { label: t("Agir"), help: t("L'agent agit dans le jeu ; ses actions s'ajoutent en cartes, dans une zone nommée d’après votre message.") },
+  program: { label: t("Programmer"), help: t("L'agent pose les cartes dans une zone nommée d’après votre message, sans agir ; lancez la zone ensuite.") },
 };
 
 const saved = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
@@ -53,7 +54,7 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
           setEvents(r.events);
           setOffline(undefined);
         },
-        (e) => setOffline(e instanceof Error ? e.message : String(e)),
+        (e) => setOffline(t(e instanceof Error ? e.message : String(e))),
       ),
     [projectId],
   );
@@ -88,12 +89,12 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
     setTimeout(() => void refresh(), 300); // l'ordre apparaît dès que le bot l'a reçu
     try {
       const r = await api.chat(projectId, message, mode);
-      const cards = r.added ? `${r.added} carte${r.added > 1 ? "s" : ""} ajoutée${r.added > 1 ? "s" : ""}${r.zone ? ` dans la zone « ${r.zone} »` : ""}` : "";
+      const cards = r.added ? t("{0} carte{1} ajoutée{2}{3}", r.added, r.added > 1 ? "s" : "", r.added > 1 ? "s" : "", r.zone ? ` dans la zone « ${r.zone} »` : "") : "";
       const tokens = r.tokens ? `${r.tokens} tokens` : "";
       const note = [cards, tokens].filter(Boolean).join(" · ");
       if (note) setNotes((n) => [...n, { time: now(), who: "step", text: note }]);
     } catch (e) {
-      setNotes((n) => [...n, { time: now(), who: "error", text: e instanceof Error ? e.message : String(e) }]);
+      setNotes((n) => [...n, { time: now(), who: "error", text: t(e instanceof Error ? e.message : String(e)) }]);
     } finally {
       setBusy(false);
       void refresh();
@@ -103,39 +104,38 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
   if (size === "hidden")
     return (
       <Button size="sm" variant="outline" className="absolute top-3 right-3 z-10" onClick={() => resize("mini")}>
-        <VideoIcon /> Caméra du bot
-      </Button>
+        <VideoIcon />{t(" Caméra du bot")}</Button>
     );
 
   const bar = (
     <div className="flex items-center gap-1 border-b px-2 py-1">
       <VideoIcon className="size-3.5 text-muted-foreground" />
-      <span className="mr-auto text-xs font-medium">Caméra du bot</span>
+      <span className="mr-auto text-xs font-medium">{t("Caméra du bot")}</span>
       {(Object.keys(VIEWS) as View[]).map((v) => (
         <Button key={v} size="sm" variant={v === view ? "secondary" : "ghost"} className="h-6 px-2 text-xs" onClick={() => pick(v)}>
           {VIEWS[v].label}
         </Button>
       ))}
-      <Button asChild size="icon" variant="ghost" className="size-6" title="Ouvrir cette caméra dans un onglet du navigateur">
-        <a href={VIEWS[view].url} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir la caméra dans un onglet">
+      <Button asChild size="icon" variant="ghost" className="size-6" title={t("Ouvrir cette caméra dans un onglet du navigateur")}>
+        <a href={VIEWS[view].url} target="_blank" rel="noopener noreferrer" aria-label={t("Ouvrir la caméra dans un onglet")}>
           <ExternalLinkIcon />
         </a>
       </Button>
       {size === "mini" ? (
-        <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("max")} title="Agrandir, avec le chat de l'agent">
+        <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("max")} title={t("Agrandir, avec le chat de l'agent")}>
           <Maximize2Icon />
         </Button>
       ) : (
-        <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("mini")} title="Réduire">
+        <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("mini")} title={t("Réduire")}>
           <Minimize2Icon />
         </Button>
       )}
-      <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("hidden")} title="Masquer la caméra">
+      <Button size="icon" variant="ghost" className="size-6" onClick={() => resize("hidden")} title={t("Masquer la caméra")}>
         <EyeOffIcon />
       </Button>
     </div>
   );
-  const camera = <iframe key={view} src={VIEWS[view].url} title="Caméra du bot" className="h-full w-full border-0 bg-black" />;
+  const camera = <iframe key={view} src={VIEWS[view].url} title={t("Caméra du bot")} className="h-full w-full border-0 bg-black" />;
 
   if (size === "mini")
     return (
@@ -160,8 +160,8 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
           </div>
           <p className="border-b px-3 py-2 text-xs text-muted-foreground">{MODES[mode].help}</p>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
-            {lines.length === 0 && <p className="text-muted-foreground">Écrivez à l'agent, par exemple « coupe 3 bûches d'épicéa ».</p>}
-            {offline && <p className="text-xs text-destructive">Bot injoignable : {offline}</p>}
+            {lines.length === 0 && <p className="text-muted-foreground">{t("Écrivez à l'agent, par exemple « coupe 3 bûches d'épicéa ».")}</p>}
+            {offline && <p className="text-xs text-destructive">{t("Bot injoignable : ")}{offline}</p>}
             {lines.map((l, i) =>
               l.who === "step" ? (
                 <p key={i} className="px-1 text-xs text-muted-foreground">{l.text}</p>
@@ -172,7 +172,7 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
                 </div>
               ),
             )}
-            {busy && <div className="mr-8 rounded-lg bg-muted px-3 py-2 text-muted-foreground">L'agent travaille…</div>}
+            {busy && <div className="mr-8 rounded-lg bg-muted px-3 py-2 text-muted-foreground">{t("L'agent travaille…")}</div>}
             <div ref={end} />
           </div>
           <form
@@ -182,8 +182,8 @@ export function BotCamera({ projectId, readonly }: { projectId: string; readonly
               void send();
             }}
           >
-            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={readonly ? "Lecture seule" : "Message à l'agent"} disabled={readonly || busy} maxLength={500} aria-label="Message à l'agent" />
-            <Button type="submit" size="icon" disabled={readonly || busy || !text.trim()} title="Envoyer">
+            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={readonly ? t("Lecture seule") : t("Message à l'agent")} disabled={readonly || busy} maxLength={500} aria-label={t("Message à l'agent")} />
+            <Button type="submit" size="icon" disabled={readonly || busy || !text.trim()} title={t("Envoyer")}>
               <SendIcon />
             </Button>
           </form>

@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ROLE_LABEL } from "@/lib/format";
+import { t } from "@/i18n";
 
 const manages = (r: Role) => r === "owner" || r === "admin";
 
@@ -24,9 +25,9 @@ function RoleSelect({ value, onChange, label }: { value: Role; onChange: (r: Rol
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="reader">Lecteur</SelectItem>
-        <SelectItem value="editor">Éditeur</SelectItem>
-        <SelectItem value="admin">Admin</SelectItem>
+        <SelectItem value="reader">{t("Lecteur")}</SelectItem>
+        <SelectItem value="editor">{t("Éditeur")}</SelectItem>
+        <SelectItem value="admin">{t("Admin")}</SelectItem>
       </SelectContent>
     </Select>
   );
@@ -46,32 +47,28 @@ export function TeamsPage({ user, onLogout }: { user: User; onLogout: () => void
       if (done) toast.success(done);
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(t(e instanceof Error ? e.message : String(e)));
     }
   };
   return (
     <AppShell
       user={user}
       section="teams"
-      title="Équipes"
+      title={t("Équipes")}
       onLogout={onLogout}
       actions={
         <Button onClick={() => setCreating(true)}>
-          <PlusIcon /> Nouvelle équipe
-        </Button>
+          <PlusIcon />{t(" Nouvelle équipe")}</Button>
       }
     >
-      <p className="max-w-2xl text-sm text-muted-foreground">
-        Une équipe partage des projets entre plusieurs comptes. Les lecteurs consultent, les éditeurs modifient les canevas, les admins gèrent les
-        membres et les projets.
-      </p>
+      <p className="max-w-2xl text-sm text-muted-foreground">{t("Une équipe partage des projets entre plusieurs comptes. Les lecteurs consultent, les éditeurs modifient les canevas, les admins gèrent les membres et les projets.")}</p>
       {invites.length>0 && <Card>
-        <CardHeader><CardTitle>Invitations en attente</CardTitle><CardDescription>Dans School Agent uniquement · validité de 7 jours</CardDescription></CardHeader>
+        <CardHeader><CardTitle>{t("Invitations en attente")}</CardTitle><CardDescription>{t("Dans School Agent uniquement · validité de 7 jours")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3">
           {invites.map(i=><div key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="grow">{i.teamName} · {ROLE_LABEL[i.role]} · {i.incoming?"De "+i.sender:"Pour "+i.email}</span>
-            {i.incoming && <Button size="sm" onClick={()=>act(()=>api.respond(i.id,"accept"))}>Accepter</Button>}
-            <Button size="sm" variant="outline" onClick={()=>act(()=>api.respond(i.id,i.incoming?"decline":"cancel"))}>{i.incoming?"Refuser":"Annuler"}</Button>
+            {i.incoming && <Button size="sm" onClick={()=>act(()=>api.respond(i.id,"accept"))}>{t("Accepter")}</Button>}
+            <Button size="sm" variant="outline" onClick={()=>act(()=>api.respond(i.id,i.incoming?"decline":"cancel"))}>{i.incoming?t("Refuser"):t("Annuler")}</Button>
           </div>)}
         </CardContent>
       </Card>}
@@ -83,52 +80,51 @@ export function TeamsPage({ user, onLogout }: { user: User; onLogout: () => void
             <EmptyMedia variant="icon">
               <UsersIcon />
             </EmptyMedia>
-            <EmptyTitle>Aucune équipe</EmptyTitle>
-            <EmptyDescription>Créez une équipe pour partager des projets avec d'autres comptes de cette instance.</EmptyDescription>
+            <EmptyTitle>{t("Aucune équipe")}</EmptyTitle>
+            <EmptyDescription>{t("Créez une équipe pour partager des projets avec d'autres comptes de cette instance.")}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button onClick={() => setCreating(true)}>
-              <PlusIcon /> Créer une équipe
-            </Button>
+              <PlusIcon />{t(" Créer une équipe")}</Button>
           </EmptyContent>
         </Empty>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
-          {teams.map((t) => (
-            <Card key={t.id}>
+          {teams.map((team) => (
+            <Card key={team.id}>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  {t.name} <Badge variant="secondary">{ROLE_LABEL[t.role]}</Badge>
+                  {team.name} <Badge variant="secondary">{ROLE_LABEL[team.role]}</Badge>
                 </CardTitle>
                 <CardDescription>
-                  {t.members.length} membre{t.members.length > 1 ? "s" : ""}
+                  {team.members.length}{t(" membre")}{team.members.length > 1 ? "s" : ""}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Membre</TableHead>
-                      <TableHead>Rôle</TableHead>
+                      <TableHead>{t("Membre")}</TableHead>
+                      <TableHead>{t("Rôle")}</TableHead>
                       <TableHead className="w-10" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {t.members.map((m) => {
-                      const editable = manages(t.role) && m.role !== "owner" && m.email !== user.email;
+                    {team.members.map((m) => {
+                      const editable = manages(team.role) && m.role !== "owner" && m.email !== user.email;
                       return (
                         <TableRow key={m.email}>
                           <TableCell className="max-w-48 truncate">{m.email}</TableCell>
                           <TableCell>
                             {editable ? (
-                              <RoleSelect value={m.role} label={`Rôle de ${m.email}`} onChange={(r) => act(() => api.member(t.id, m.email, r), "Rôle mis à jour.")} />
+                              <RoleSelect value={m.role} label={t("Rôle de {0}", m.email)} onChange={(r) => act(() => api.member(team.id, m.email, r), t("Rôle mis à jour."))} />
                             ) : (
                               <span className="text-muted-foreground">{ROLE_LABEL[m.role]}</span>
                             )}
                           </TableCell>
                           <TableCell>
                             {editable && (
-                              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${m.email}`} onClick={() => act(() => api.member(t.id, m.email, null), "Membre retiré.")}>
+                              <Button variant="ghost" size="icon-sm" aria-label={t("Retirer {0}", m.email)} onClick={() => act(() => api.member(team.id, m.email, null), t("Membre retiré."))}>
                                 <UserMinusIcon />
                               </Button>
                             )}
@@ -139,16 +135,16 @@ export function TeamsPage({ user, onLogout }: { user: User; onLogout: () => void
                   </TableBody>
                 </Table>
               </CardContent>
-              {manages(t.role) && (
+              {manages(team.role) && (
                 <CardFooter>
-                  <AddMember onAdd={(email, role) => act(() => api.invite(t.id, email, role), "Invitation envoyée dans School Agent.")} />
+                  <AddMember onAdd={(email, role) => act(() => api.invite(team.id, email, role), t("Invitation envoyée dans School Agent."))} />
                 </CardFooter>
               )}
             </Card>
           ))}
         </div>
       )}
-      <CreateTeam open={creating} onOpenChange={setCreating} onCreate={(name) => act(() => api.createTeam(name), "Équipe créée.")} />
+      <CreateTeam open={creating} onOpenChange={setCreating} onCreate={(name) => act(() => api.createTeam(name), t("Équipe créée."))} />
     </AppShell>
   );
 }
@@ -165,11 +161,9 @@ function AddMember({ onAdd }: { onAdd: (email: string, role: Role) => void }) {
         setEmail("");
       }}
     >
-      <Input type="email" required placeholder="Email d'un compte existant" className="min-w-48 flex-1" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <RoleSelect value={role} onChange={setRole} label="Rôle du nouveau membre" />
-      <Button type="submit" variant="outline">
-        Inviter
-      </Button>
+      <Input type="email" required placeholder={t("Email d'un compte existant")} className="min-w-48 flex-1" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <RoleSelect value={role} onChange={setRole} label={t("Rôle du nouveau membre")} />
+      <Button type="submit" variant="outline">{t("Inviter")}</Button>
     </form>
   );
 }
@@ -188,20 +182,16 @@ function CreateTeam({ open, onOpenChange, onCreate }: { open: boolean; onOpenCha
           }}
         >
           <DialogHeader>
-            <DialogTitle>Nouvelle équipe</DialogTitle>
-            <DialogDescription>Vous en serez le propriétaire. Ajoutez ensuite les membres par leur email.</DialogDescription>
+            <DialogTitle>{t("Nouvelle équipe")}</DialogTitle>
+            <DialogDescription>{t("Vous en serez le propriétaire. Ajoutez ensuite les membres par leur email.")}</DialogDescription>
           </DialogHeader>
           <Field className="py-4">
-            <FieldLabel htmlFor="team-name">Nom de l'équipe</FieldLabel>
+            <FieldLabel htmlFor="team-name">{t("Nom de l'équipe")}</FieldLabel>
             <Input id="team-name" autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Annuler
-            </Button>
-            <Button type="submit" disabled={!name.trim()}>
-              Créer
-            </Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("Annuler")}</Button>
+            <Button type="submit" disabled={!name.trim()}>{t("Créer")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

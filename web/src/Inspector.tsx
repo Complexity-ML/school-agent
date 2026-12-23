@@ -20,6 +20,7 @@ import { FAMILY_COLOR, Icon, operationIcon } from "./icons";
 import type { CardInstance } from "./types/generated/CardInstance";
 import type { ConfigField } from "./types/generated/ConfigField";
 import type { Zone } from "./types/generated/Zone";
+import { locale, t } from "@/i18n";
 
 const ZONE_COLORS = ["#EAF0FB", "#E7F4EF", "#F1ECFB", "#FBF1E4", "#FBEDEF", "#F1EFE8"];
 /** Radix Select n'accepte pas la valeur vide : on la représente par ce marqueur. */
@@ -73,7 +74,7 @@ function Choice({
         {none && <SelectItem value={NONE}>{none}</SelectItem>}
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
-            {o.label}
+            {t(o.label)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -87,19 +88,19 @@ function ConfigInput({ field, value, onChange }: { field: ConfigField; value: un
     case "select":
       return (
         <Choice
-          label={field.label}
+          label={t(field.label)}
           value={String(value)}
           onChange={onChange}
           options={k.options.map((o) => ({
             value: o.value,
-            label: o.label,
+            label: t(o.label),
           }))}
         />
       );
     case "number":
       return <Input type="number" value={Number(value)} onChange={(e) => onChange(Number(e.target.value))} />;
     case "bool":
-      return <Switch checked={Boolean(value)} onCheckedChange={onChange} aria-label={field.label} />;
+      return <Switch checked={Boolean(value)} onCheckedChange={onChange} aria-label={t(field.label)} />;
     case "long_text":
       return <Textarea rows={4} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
     case "code":
@@ -123,11 +124,11 @@ function InsertData({ label, items, onPick, onReset }: { label: string; items: [
       <DropdownMenuContent align="start" className="max-h-72 max-w-80 overflow-y-auto">
         {onReset && (
           <>
-            <DropdownMenuItem onSelect={onReset}>Rétablir la valeur par défaut</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onReset}>{t("Rétablir la valeur par défaut")}</DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         )}
-        {items.length === 0 && <DropdownMenuItem disabled>Exécutez le flux pour découvrir les champs</DropdownMenuItem>}
+        {items.length === 0 && <DropdownMenuItem disabled>{t("Exécutez le flux pour découvrir les champs")}</DropdownMenuItem>}
         {items.map(([key, l]) => (
           <DropdownMenuItem key={key} onSelect={() => onPick(key)}>
             <span className="truncate">{l}</span>
@@ -139,13 +140,29 @@ function InsertData({ label, items, onPick, onReset }: { label: string; items: [
 }
 
 const EVENT_LABEL: Record<string, string> = {
-  success: "Séquence réussie",
-  promoted: "Palier supérieur",
-  incident: "Incident",
-  demoted: "Palier inférieur",
-  human_required: "Validation humaine requise",
-  human_approved: "Validé par un humain",
+  success: t("Séquence réussie"),
+  promoted: t("Palier supérieur"),
+  incident: t("Incident"),
+  demoted: t("Palier inférieur"),
+  human_required: t("Validation humaine requise"),
+  human_approved: t("Validé par un humain"),
 };
+
+/** Nom d'une carte ou d'une zone : traduit au repos, tel que tapé pendant la saisie. */
+function NameInput({ name, onName, ...props }: { name: string; onName: (name: string) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">) {
+  const [typing, setTyping] = useState(false);
+  return (
+    <Input
+      {...props}
+      value={typing ? name : t(name)}
+      onChange={(e) => {
+        setTyping(true);
+        onName(e.target.value);
+      }}
+      onBlur={() => setTyping(false)}
+    />
+  );
+}
 
 /** Réglages visibles selon la fréquence choisie. */
 function scheduleShows(freq: string, key: string) {
@@ -165,18 +182,18 @@ function HookAddress({ projectId, cardId, onError }: { projectId: string; cardId
   const create = () => api.newHook(projectId, cardId).then((r) => setUrl(r.url)).catch(onError);
   return (
     <>
-      <Heading>Adresse de réception</Heading>
+      <Heading>{t("Adresse de réception")}</Heading>
       {url ? (
         <>
           <pre className="sample break-all whitespace-pre-wrap">{url}</pre>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(url)}>Copier</Button>
-            <Button variant="ghost" size="sm" onClick={create}>Changer d’adresse</Button>
+            <Button variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(url)}>{t("Copier")}</Button>
+            <Button variant="ghost" size="sm" onClick={create}>{t("Changer d’adresse")}</Button>
           </div>
-          <Note>Donnez cette adresse au logiciel qui doit prévenir School Agent. Il envoie ses données (JSON ou formulaire) en POST, et le flux démarre. Gardez-la secrète : qui la connaît peut lancer le flux. « Changer d’adresse » désactive l’ancienne.</Note>
+          <Note>{t("Donnez cette adresse au logiciel qui doit prévenir School Agent. Il envoie ses données (JSON ou formulaire) en POST, et le flux démarre. Gardez-la secrète : qui la connaît peut lancer le flux. « Changer d’adresse » désactive l’ancienne.")}</Note>
         </>
       ) : url === null ? (
-        <Button size="sm" onClick={create}>Créer l’adresse</Button>
+        <Button size="sm" onClick={create}>{t("Créer l’adresse")}</Button>
       ) : null}
     </>
   );
@@ -202,14 +219,14 @@ function BatchReviews({project,card}:{project:string;card:string}){
  },[project,card]);
  return <>{error && <Note warn>{error}</Note>}
  {rows.slice(0,8).map(r=><div key={r.id} className="space-y-2 rounded-md border p-3 text-xs">
-    <strong>Lot {r.batch} · {r.evidence.size} éléments · palier {r.evidence.tier}</strong>
-    <p>{r.evidence.checks.map(v=>v.processed+" vérifiés, "+v.errors+" erreur(s)").join(" · ")} · {r.evidence.remaining} restants</p>
-    {r.recommendation && <p>Avis · {r.recommendation.reason}</p>}
+    <strong>{t("Lot ")}{r.batch} · {r.evidence.size}{t(" éléments · palier ")}{r.evidence.tier}</strong>
+    <p>{r.evidence.checks.map(v=>v.processed+" vérifiés, "+v.errors+" erreur(s)").join(" · ")} · {r.evidence.remaining}{t(" restants")}</p>
+    {r.recommendation && <p>{t("Avis · ")}{r.recommendation.reason}</p>}
     {r.pending?<div className="flex flex-wrap gap-2">
       {["continue","stop"].map(action=><Button key={action} size="sm" variant="outline" onClick={async()=>{
         try{await api.review(project,r.id,action);setRows(old=>old.filter(x=>x.id!==r.id));setError("")}catch(e){setError(String(e))}
-      }}>{action==="continue"?"Valider":"Arrêter"}</Button>)}
-    </div>:<p>{r.decision??"Terminé"} · {r.reason}</p>}
+      }}>{action==="continue"?t("Valider"):t("Arrêter")}</Button>)}
+    </div>:<p>{r.decision??t("Terminé")} · {r.reason}</p>}
  </div>)}</>
 }
 
@@ -237,7 +254,7 @@ export function CardInspector({
   onError: (e: unknown) => void;
 }) {
   const kind = catalog.cards.find((c) => c.id === card.kind);
-  if (!kind) return <Panel><Note warn>Cette carte n’existe plus dans School Agent. Supprimez-la du projet.</Note></Panel>;
+  if (!kind) return <Panel><Note warn>{t("Cette carte n’existe plus dans School Agent. Supprimez-la du projet.")}</Note></Panel>;
   const source=palette?.sources.find(s=>s.id===card.config.environmentId);
   const capability=source?.cards.find(c=>c.config.capabilityId===card.config.capabilityId);
   const paths = suggestions(cd, card);
@@ -251,40 +268,41 @@ export function CardInspector({
           <Icon name={op?.icon ?? kind.icon} size={18} color="#fff" />
         </span>
         <div className="min-w-0 flex-1">
-          <Input
-            aria-label="Nom de la carte"
+          <NameInput
+            key={card.id}
+            aria-label={t("Nom de la carte")}
             className="h-8 border-transparent px-1.5 text-base font-semibold shadow-none hover:border-input focus-visible:border-ring"
-            value={card.label}
-            onChange={(e) => cd.patchCard(card.id, { label: e.target.value })}
+            name={card.label}
+            onName={(label) => cd.patchCard(card.id, { label })}
           />
           <div className="px-1.5 text-xs text-muted-foreground">
-            {kind.label} {kind.beta && <span className="beta-tag">bêta</span>}
+            {t(kind.label)} {kind.beta && <span className="beta-tag">{t("bêta")}</span>}
           </div>
         </div>
       </div>
-      <Note>{kind.description}</Note>
+      <Note>{t(kind.description)}</Note>
       {card.kind.startsWith("source_") && (capability?.kind===card.kind ?
         <Note>{source?.name} · {capability.mode} {capability.fields?.join(", ")}</Note> :
-        <Note warn>Source ou opération indisponible. Vérifiez les associations du projet.</Note>)}
+        <Note warn>{t("Source ou opération indisponible. Vérifiez les associations du projet.")}</Note>)}
       {card.kind==="bounds" && <BatchReviews project={projectId} card={card.id}/>}
 
-      <Heading>Entrées et sorties</Heading>
+      <Heading>{t("Entrées et sorties")}</Heading>
       <ul className="grid gap-1.5">
         {kind.inputs.map((p) => (
           <li key={"i" + p.id} className="flex items-center gap-2">
-            <span className="dot hollow" style={{ borderColor: color(p.port_type)?.color }} /> Entrée {p.label}
-            <span className="text-muted-foreground">· {color(p.port_type)?.label}</span>
+            <span className="dot hollow" style={{ borderColor: color(p.port_type)?.color }} />{t(" Entrée ")}{t(p.label)}
+            <span className="text-muted-foreground">· {t(color(p.port_type)?.label ?? "")}</span>
           </li>
         ))}
         {kind.outputs.map((p) => (
           <li key={"o" + p.id} className="flex items-center gap-2">
-            <span className="dot" style={{ background: color(p.port_type)?.color }} /> Sortie {p.label}
-            <span className="text-muted-foreground">· {color(p.port_type)?.label}</span>
+            <span className="dot" style={{ background: color(p.port_type)?.color }} />{t(" Sortie ")}{t(p.label)}
+            <span className="text-muted-foreground">· {t(color(p.port_type)?.label ?? "")}</span>
           </li>
         ))}
       </ul>
 
-      {kind.config.length > 0 && <Heading>Réglages</Heading>}
+      {kind.config.length > 0 && <Heading>{t("Réglages")}</Heading>}
       {kind.config.map((f) => {
         if (kind.id === "schedule" && !scheduleShows(String(card.config.frequence ?? "jour"), f.key)) return null;
         const value = card.config[f.key] ?? f.default;
@@ -295,9 +313,9 @@ export function CardInspector({
         const id = `cfg-${card.id}-${f.key}`;
         return (
           <UiField key={f.key} className="gap-1.5">
-            <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+            <FieldLabel htmlFor={id}>{t(f.label)}</FieldLabel>
             {path ? (
-              <Input id={id} placeholder="Entrée complète" value={String(value)} onChange={(e) => patch(f.key, e.target.value)} />
+              <Input id={id} placeholder={t("Entrée complète")} value={String(value)} onChange={(e) => patch(f.key, e.target.value)} />
             ) : dynamic && typed && bound ? (
               <Input id={id} value={String(value)} onChange={(e) => patch(f.key, e.target.value || f.default)} />
             ) : (
@@ -305,7 +323,7 @@ export function CardInspector({
             )}
             {(path || dynamic) && (
               <InsertData
-                label={path ? "Choisir les données" : "Insérer une donnée"}
+                label={path ? t("Choisir les données") : t("Insérer une donnée")}
                 items={paths}
                 onReset={() => patch(f.key, f.default)}
                 onPick={(key) => {
@@ -316,15 +334,13 @@ export function CardInspector({
             )}
             {f.key === "mapping" && (
               <InsertData
-                label="Ajouter un champ reçu"
+                label={t("Ajouter un champ reçu")}
                 items={paths.filter(([key]) => key.startsWith("input.")).map(([key]) => [key.slice(6), key.slice(6)])}
                 onPick={(key) => patch(f.key, [value, key.split(".").at(-1) + " = " + key].filter(Boolean).join("\n"))}
               />
             )}
             {path && (
-              <FieldDescription className="text-xs">
-                input désigne l’entrée de la carte, event la demande initiale. Exécutez le flux pour découvrir les champs.
-              </FieldDescription>
+              <FieldDescription className="text-xs">{t("input désigne l’entrée de la carte, event la demande initiale. Exécutez le flux pour découvrir les champs.")}</FieldDescription>
             )}
           </UiField>
         );
@@ -332,37 +348,35 @@ export function CardInspector({
       {kind.id === "webhook" && <HookAddress projectId={projectId} cardId={card.id} onError={onError} />}
       {kind.id === "source_event" && (
         <>
-          <Heading>Réception serveur à serveur</Heading>
-          {!palette?.inbound && <Note warn>Réception désactivée sur cette instance. Test manuel uniquement.</Note>}
+          <Heading>{t("Réception serveur à serveur")}</Heading>
+          {!palette?.inbound && <Note warn>{t("Réception désactivée sur cette instance. Test manuel uniquement.")}</Note>}
           <pre className="sample">{location.origin + "/api/inbound/" + projectId + "/" + encodeURIComponent(card.id)}</pre>
-          <Note>POST JSON ou formulaire encodé. Le serveur source doit fournir le jeton Bearer de l’instance. Ne le placez jamais dans une page publique.</Note>
-          {location.protocol !== "https:" && <Note warn>Utilisez HTTPS avant toute transmission hors de la machine locale.</Note>}
+          <Note>{t("POST JSON ou formulaire encodé. Le serveur source doit fournir le jeton Bearer de l’instance. Ne le placez jamais dans une page publique.")}</Note>
+          {location.protocol !== "https:" && <Note warn>{t("Utilisez HTTPS avant toute transmission hors de la machine locale.")}</Note>}
         </>
       )}
       {kind.family === "trigger" && (
         <>
-          <Heading>Données d'essai (JSON)</Heading>
+          <Heading>{t("Données d'essai (JSON)")}</Heading>
           <Textarea
             className="font-mono text-xs"
             rows={5}
             spellCheck={false}
-            aria-label="Données d'essai"
+            aria-label={t("Données d'essai")}
             value={typeof card.config.payload === "string" ? card.config.payload : "{}"}
             onChange={(e) => cd.patchCard(card.id, { config: { ...card.config, payload: e.target.value } })}
           />
           <Button onClick={() => onRun(card.id)}>
-            <PlayIcon /> Exécuter depuis ce déclencheur
-          </Button>
+            <PlayIcon />{t(" Exécuter depuis ce déclencheur")}</Button>
         </>
       )}
 
       {kind.id === "bounds" && (
         <>
-          <Heading>Paliers et confiance</Heading>
+          <Heading>{t("Paliers et confiance")}</Heading>
           {bounds ? (
             <>
-              <p className="text-xs">
-                Palier actuel : <strong>{bounds.tiers[bounds.state.tier] ?? "?"}</strong> · confiance {bounds.state.confidence} · incidents{" "}
+              <p className="text-xs">{t("Palier actuel : ")}<strong>{bounds.tiers[bounds.state.tier] ?? "?"}</strong>{t(" · confiance ")}{bounds.state.confidence}{t(" · incidents")}{" "}
                 {bounds.state.incidents}
               </p>
               <ol className="grid max-h-60 list-decimal gap-1 overflow-auto pl-5 text-xs">
@@ -379,39 +393,36 @@ export function CardInspector({
               </ol>
             </>
           ) : (
-            <Note>Pas encore d'historique : la première séquence commence au premier palier.</Note>
+            <Note>{t("Pas encore d'historique : la première séquence commence au premier palier.")}</Note>
           )}
           <Button variant="outline" onClick={() => api.resetBounds(projectId, card.id).catch(onError)}>
-            <RotateCcwIcon /> Remettre au premier palier
-          </Button>
+            <RotateCcwIcon />{t(" Remettre au premier palier")}</Button>
         </>
       )}
 
-      <Heading>Dernière exécution</Heading>
+      <Heading>{t("Dernière exécution")}</Heading>
       {live ? (
         <div className={`grid gap-2 rounded-lg border p-3 ${RUN_TONE[live.status] ?? ""}`}>
           <div className="flex items-center gap-2">
             <Badge variant={live.status === "error" || live.status === "incident" ? "destructive" : "secondary"}>
               {STATUS_LABEL[live.status] ?? live.status}
             </Badge>
-            <span className="text-xs text-muted-foreground">{new Date(live.at).toLocaleTimeString("fr-FR")}</span>
+            <span className="text-xs text-muted-foreground">{new Date(live.at).toLocaleTimeString(locale)}</span>
           </div>
-          <div className="text-xs">{live.message}</div>
+          <div className="text-xs">{t(live.message)}</div>
           {live.sample !== undefined && live.sample !== null && <pre className="sample">{JSON.stringify(live.sample, null, 2)}</pre>}
           {(live.status === "error" || live.status === "incident") && run && (
             <Button variant="outline" size="sm" onClick={() => onRun(run.trigger)}>
-              <RotateCcwIcon /> Rejouer l'exécution
-            </Button>
+              <RotateCcwIcon />{t(" Rejouer l'exécution")}</Button>
           )}
         </div>
       ) : (
-        <Note>Pas encore exécutée. Sélectionnez un déclencheur puis « Exécuter ».</Note>
+        <Note>{t("Pas encore exécutée. Sélectionnez un déclencheur puis « Exécuter ».")}</Note>
       )}
 
       <Separator className="my-2" />
       <Button variant="destructive" onClick={() => cd.removeCard(card.id)}>
-        <Trash2Icon /> Supprimer la carte
-      </Button>
+        <Trash2Icon />{t(" Supprimer la carte")}</Button>
     </Panel>
   );
 }
@@ -453,30 +464,31 @@ export function ZoneInspector({
   return (
     <Panel>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Zone</span>
-        <Badge variant={zone.paused ? "outline" : "secondary"}>{zone.paused ? "En pause" : state}</Badge>
+        <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{t("Zone")}</span>
+        <Badge variant={zone.paused ? "outline" : "secondary"}>{zone.paused ? t("En pause") : state}</Badge>
       </div>
-      <Input
-        aria-label="Nom de la zone"
+      <NameInput
+        key={zone.id}
+        aria-label={t("Nom de la zone")}
         className="h-9 text-base font-semibold"
-        value={zone.label}
-        onChange={(e) => patch({ label: e.target.value })}
+        name={zone.label}
+        onName={(label) => patch({ label })}
       />
       <p className="text-xs text-muted-foreground">
-        {count} carte{count > 1 ? "s" : ""}
+        {count}{t(" carte")}{count > 1 ? "s" : ""}
       </p>
       {quota && (
         <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div className="grid gap-0.5">
-            <span className="font-medium">Quota de l'objectif</span>
-            <span className="text-xs text-muted-foreground">Le bot agit tant qu'il en a moins.</span>
+            <span className="font-medium">{t("Quota de l'objectif")}</span>
+            <span className="text-xs text-muted-foreground">{t("Le bot agit tant qu'il en a moins.")}</span>
           </div>
           <div className="flex items-center gap-1">
-            <Button size="icon" variant="outline" className="size-7" aria-label="Diminuer le quota" disabled={quota.value <= (quota.path === "input.home.width" ? 3 : 1)} onClick={() => setQuota(quota.value - 1)}>
+            <Button size="icon" variant="outline" className="size-7" aria-label={t("Diminuer le quota")} disabled={quota.value <= (quota.path === "input.home.width" ? 3 : 1)} onClick={() => setQuota(quota.value - 1)}>
               −
             </Button>
             <span className="min-w-8 text-center font-semibold tabular-nums">{quota.value}</span>
-            <Button size="icon" variant="outline" className="size-7" aria-label="Augmenter le quota" onClick={() => setQuota(quota.value + 1)}>
+            <Button size="icon" variant="outline" className="size-7" aria-label={t("Augmenter le quota")} onClick={() => setQuota(quota.value + 1)}>
               +
             </Button>
           </div>
@@ -484,63 +496,61 @@ export function ZoneInspector({
       )}
       <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
         <div className="grid gap-0.5">
-          <span className="font-medium">Zone active</span>
-          <span className="text-xs text-muted-foreground">La pause exclut cette zone des prochains flux. Les exécutions déjà lancées continuent.</span>
+          <span className="font-medium">{t("Zone active")}</span>
+          <span className="text-xs text-muted-foreground">{t("La pause exclut cette zone des prochains flux. Les exécutions déjà lancées continuent.")}</span>
         </div>
-        <Switch checked={!zone.paused} onCheckedChange={(on) => patch({ paused: !on })} aria-label="Zone active" />
+        <Switch checked={!zone.paused} onCheckedChange={(on) => patch({ paused: !on })} aria-label={t("Zone active")} />
       </div>
       {running > 0 && (
         <Button variant="destructive" onClick={() => onStop(zone.id)}>
-          <SquareIcon /> Arrêter les flux entiers concernés ({running})
+          <SquareIcon />{t(" Arrêter les flux entiers concernés (")}{running})
         </Button>
       )}
       {last && (
         <p className="sample">
-          {new Date(last.at).toLocaleTimeString("fr-FR")} · {last.message}
+          {new Date(last.at).toLocaleTimeString(locale)} · {t(last.message ?? "")}
         </p>
       )}
-      {starts.length > 0 && <Heading>Déclencher un flux</Heading>}
+      {starts.length > 0 && <Heading>{t("Déclencher un flux")}</Heading>}
       {starts.map((c) => (
         <Button key={c.id} disabled={zone.paused} onClick={() => onRun(c.id)}>
-          <PlayIcon /> {c.label}
+          <PlayIcon /> {t(c.label)}
         </Button>
       ))}
-      <Heading>Écoute d’un autre déclencheur du projet</Heading>
+      <Heading>{t("Écoute d’un autre déclencheur du projet")}</Heading>
       <UiField className="gap-1.5">
-        <FieldLabel>Source de l’événement</FieldLabel>
+        <FieldLabel>{t("Source de l’événement")}</FieldLabel>
         <Choice
-          label="Source de l’événement"
+          label={t("Source de l’événement")}
           value={zone.listenTo ?? ""}
           onChange={(v) => patch({ listenTo: v, entryCard: "" })}
-          none="Fils manuels uniquement"
-          options={triggers.map((c) => ({ value: c.id, label: c.label }))}
+          none={t("Fils manuels uniquement")}
+          options={triggers.map((c) => ({ value: c.id, label: t(c.label) }))}
         />
       </UiField>
       {zone.listenTo && (
         <>
           <UiField className="gap-1.5">
-            <FieldLabel>Carte de réception</FieldLabel>
+            <FieldLabel>{t("Carte de réception")}</FieldLabel>
             <Choice
-              label="Carte de réception"
+              label={t("Carte de réception")}
               value={zone.entryCard ?? ""}
               onChange={(v) => patch({ entryCard: v })}
-              placeholder="Choisir une entrée libre…"
-              options={entries.map((c) => ({ value: c.id, label: c.label }))}
+              placeholder={t("Choisir une entrée libre…")}
+              options={entries.map((c) => ({ value: c.id, label: t(c.label) }))}
             />
           </UiField>
           {!entries.length && (
-            <Note>Placez dans cette zone une carte avec une entrée Événement libre, par exemple une sélection de champs.</Note>
+            <Note>{t("Placez dans cette zone une carte avec une entrée Événement libre, par exemple une sélection de champs.")}</Note>
           )}
           <UiField className="gap-1.5">
-            <FieldLabel htmlFor={`rule-${zone.id}`}>Filtre sur la demande initiale</FieldLabel>
+            <FieldLabel htmlFor={`rule-${zone.id}`}>{t("Filtre sur la demande initiale")}</FieldLabel>
             <Input id={`rule-${zone.id}`} value={zone.eventRule ?? ""} placeholder="input.total >= 50" onChange={(e) => patch({ eventRule: e.target.value })} />
-            <FieldDescription className="text-xs">
-              Sans filtre, chaque événement de la source active cette entrée. Le lien en pointillé représente l’abonnement.
-            </FieldDescription>
+            <FieldDescription className="text-xs">{t("Sans filtre, chaque événement de la source active cette entrée. Le lien en pointillé représente l’abonnement.")}</FieldDescription>
           </UiField>
         </>
       )}
-      <Heading>Couleur</Heading>
+      <Heading>{t("Couleur")}</Heading>
       <div className="flex gap-2">
         {ZONE_COLORS.map((c) => (
           <button
@@ -549,14 +559,13 @@ export function ZoneInspector({
             className={`size-7 rounded-md border transition ${zone.color === c ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`}
             style={{ background: c }}
             onClick={() => cd.patchZone(zone.id, { color: c })}
-            aria-label={`Couleur ${c}`}
+            aria-label={t("Couleur {0}", c)}
           />
         ))}
       </div>
       <Separator className="my-2" />
       <Button variant="destructive" onClick={() => cd.removeZone(zone.id)}>
-        <Trash2Icon /> Supprimer la zone (garde les cartes)
-      </Button>
+        <Trash2Icon />{t(" Supprimer la zone (garde les cartes)")}</Button>
     </Panel>
   );
 }
