@@ -26,8 +26,8 @@ const toLine = (e: BotEvent): Line => ({
 const now = () => new Date().toISOString();
 
 const MODES: Record<Mode, { label: string; help: string }> = {
-  act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes, dans une zone à votre message." },
-  program: { label: "Programmer", help: "L'agent pose les cartes dans une zone à votre message, sans agir ; lancez la zone ensuite." },
+  act: { label: "Agir", help: "L'agent agit dans le jeu ; ses actions s'ajoutent en cartes, dans une zone nommée d’après votre message." },
+  program: { label: "Programmer", help: "L'agent pose les cartes dans une zone nommée d’après votre message, sans agir ; lancez la zone ensuite." },
 };
 
 const saved = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
