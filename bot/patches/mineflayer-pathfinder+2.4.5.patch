@@ -1,0 +1,26 @@
+diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
+index b38bd30..3fcfdca 100644
+--- a/node_modules/mineflayer-pathfinder/index.js
++++ b/node_modules/mineflayer-pathfinder/index.js
+@@ -168,9 +168,11 @@ function inject (bot) {
+   function postProcessPath (path) {
+     for (let i = 0; i < path.length; i++) {
+       const curPoint = path[i]
+-      if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
++      // Opening a door changes no terrain: the points after it still have to be centred.
++      if (curPoint.toBreak.length > 0 || curPoint.toPlace.some(p => !p.useOne)) break
+       const b = bot.blockAt(new Vec3(curPoint.x, curPoint.y, curPoint.z))
+-      if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
++      // A door is walked through at floor level, not climbed onto (the bot got stuck under it).
++      if (b && (b.type === waterType || b.name.endsWith('_door') || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
+         curPoint.x = Math.floor(curPoint.x) + 0.5
+         curPoint.y = Math.floor(curPoint.y)
+         curPoint.z = Math.floor(curPoint.z) + 0.5
+@@ -524,6 +526,7 @@ function inject (bot) {
+         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
+           lockUseBlock.release()
+           placingBlock = nextPoint.toPlace.shift()
++          if (!placingBlock) placing = false // the door is open: walk on (it crashed on undefined here)
+         }, err => {
+           console.error(err)
+           lockUseBlock.release()

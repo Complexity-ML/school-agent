@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homePlan } from "../src/bot/plans.js";
-import { HomeStore, homeState } from "../src/bot/home.js";
+import { HomeStore, homeState, inHomeShell } from "../src/bot/home.js";
 
 const at = (cells, x, y, z) => cells.some((c) => c.x === x && c.y === y && c.z === z);
 
@@ -66,4 +66,14 @@ test("the plan says where the door goes: middle of the front wall, left open for
   assert.deepEqual(plan.door, { x: 3, y: 0, z: 0 });
   assert.ok(at(plan.clear, 3, 0, 0) && at(plan.clear, 3, 1, 0));
   assert.ok(at(plan.blocks, 3, 2, 0), "wall above a 2-high door");
+});
+
+test("the house shell is walls, roof and foundation, nothing outside", () => {
+  const home = { origin: { x: 16, y: 64, z: 25 }, width: 5, depth: 5, height: 2 };
+  assert.ok(inHomeShell(home, { x: 18, y: 66, z: 27 })); // roof
+  assert.ok(inHomeShell(home, { x: 16, y: 64, z: 25 })); // wall corner
+  assert.ok(inHomeShell(home, { x: 18, y: 63, z: 27 })); // foundation
+  assert.ok(!inHomeShell(home, { x: 21, y: 64, z: 27 })); // outside
+  assert.ok(!inHomeShell(home, { x: 18, y: 67, z: 27 })); // above the roof
+  assert.ok(!inHomeShell(null, { x: 18, y: 66, z: 27 })); // no house yet
 });

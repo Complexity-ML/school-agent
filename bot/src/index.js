@@ -13,7 +13,8 @@ import { makeClientFactory } from "./agent/providers.js";
 import { botState, serverReady, startReflexes } from "./bot/survival.js";
 import { makeExecutors } from "./bot/tools.js";
 import { makeChatter } from "./bot/chat.js";
-import { HomeStore, homeState } from "./bot/home.js";
+import { HomeStore, homeState, inHomeShell } from "./bot/home.js";
+import { closeDoorsBehind, walkThroughDoors } from "./bot/doors.js";
 import { startOverlay } from "./bot/overlay.js";
 
 const { pathfinder, Movements } = pathfinderPkg;
@@ -80,7 +81,11 @@ function connect() {
     const movements = new Movements(bot);
     // Doors are walked through, never dug: digging one would wreck the house's door.
     movements.canOpenDoors = true;
+    walkThroughDoors(movements);
+    release.push(closeDoorsBehind(bot));
     for (const b of bot.registry.blocksArray) if (b.name.endsWith("_door")) movements.blocksCantBreak.add(b.id);
+    // The house is never dug through either (it went in by the roof): it must use the door.
+    movements.exclusionAreasBreak.push((block) => (inHomeShell(bot.home(), block.position) ? 100 : 0));
     bot.pathfinder.setMovements(movements);
     const viewers = [];
     for (const [port, options] of [
