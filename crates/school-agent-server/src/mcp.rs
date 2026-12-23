@@ -55,6 +55,10 @@ pub struct ManageProject{pub project_id:String,
  /// Nouveau nom ou UUID de destination ou personal. Pour delete, nom exact du projet.
  pub value:Option<String>}
 #[derive(Deserialize,JsonSchema)]
+pub struct ObjectiveArg{pub project_id:String,
+ /// Identifiant d'un objectif de list_objectives (wood, planks, stone…).
+ pub objective:String}
+#[derive(Deserialize,JsonSchema)]
 pub struct ToggleArg{pub project_id:String,pub enabled:bool}
 #[derive(Deserialize,JsonSchema)]
 pub struct BoundsArg{pub project_id:String,pub remaining:Option<usize>}
@@ -323,6 +327,22 @@ out(quality::decide(&self.state,uuid(&a.project_id,"project_id")?,uuid(&a.review
         let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
         let palette=environments::palette::for_project(&self.state.db,p.id).await.map_err(|e|e.to_string())?;
         out(room.with_doc(|doc|crate::canvas_edit::apply(doc,a,p.beta_bounded,u.can_bounds,&palette))?)
+    }
+
+    #[tool(description="Liste les objectifs Minecraft prédéfinis : identifiant, libellé, règle (vraie tant que l'objectif n'est pas atteint) et actions.",annotations(read_only_hint=true,open_world_hint=false))]
+    async fn list_objectives(&self,Extension(parts):Extension<Parts>)->ToolResult{
+        user(&parts)?;
+        out(json!(school_agent_core::objectives::objectives()))
+    }
+
+    #[tool(description="Pose un objectif Minecraft prédéfini dans sa zone, à la suite du dernier objectif : une Condition sur l'état du bot puis ses actions, sans modèle. Le premier objectif crée aussi le cycle (Horaire chaque minute, Observer) : un plan de survie qui ne refait que ce qui manque.",annotations(read_only_hint=false,destructive_hint=false,idempotent_hint=false,open_world_hint=false))]
+    async fn add_objective(&self,Extension(parts):Extension<Parts>,Parameters(a):Parameters<ObjectiveArg>)->ToolResult{
+        editor(&parts)?;
+        let p=self.project(&parts,&a.project_id).await?;
+        if !matches!(p.role.as_deref(),Some("owner"|"admin"|"editor")){return Err("Lecture seule".into())}
+        let room=self.state.rooms.get(p.id).await.map_err(|e|e.to_string())?;
+        let palette=environments::palette::for_project(&self.state.db,p.id).await.map_err(|e|e.to_string())?;
+        out(room.with_doc(|doc|crate::canvas_edit::add_objective(doc,p.beta_bounded,&palette,&a.objective))?)
     }
 
     #[tool(description = "Liste les services de l’instance (bases de données, emails, fichiers, applications…), même sans projet. Métadonnées uniquement.", annotations(read_only_hint = true, open_world_hint = false))]

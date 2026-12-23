@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/projects/{id}/canvas", get(canvas))
         .route("/api/projects/{id}/chat", axum::routing::post(chat))
         .route("/api/projects/{id}/bot/activity", get(bot_activity))
+        .route("/api/projects/{id}/objectives", axum::routing::post(add_objective))
         .route("/ws/{id}", get(ws))
 }
 
@@ -69,7 +70,7 @@ async fn catalog() -> Json<serde_json::Value> {
         .iter()
     .map(|f| json!({ "id": f, "label": f.label() }))
     .collect();
-    Json(json!({ "cards": school_agent_core::catalog(), "portTypes": port_types, "families": families }))
+    Json(json!({ "cards": school_agent_core::catalog(), "portTypes": port_types, "families": families, "objectives": school_agent_core::objectives::objectives() }))
 }
 
 #[derive(Deserialize)]
@@ -190,6 +191,22 @@ async fn chat(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<Cha
         room.with_doc(|doc| crate::canvas_edit::append_chain(doc, p.beta_bounded, &palette, &theme, cards)).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     }
     Ok(Json(json!({ "ok": data["ok"] == true, "reply": data["result"], "added": added, "zone": if added > 0 { Some(theme) } else { None }, "tokens": data["tokens"].as_u64().unwrap_or(0) })))
+}
+
+#[derive(Deserialize)]
+struct ObjectiveBody {
+    objective: String,
+}
+
+/// Pose un objectif Minecraft prédéfini (palette « Objectifs ») dans sa zone, à la suite du dernier.
+async fn add_objective(State(s): State<AppState>, Path(id): Path<Uuid>, Json(b): Json<ObjectiveBody>) -> ApiResult<Json<serde_json::Value>> {
+    let p = require_project(&s, id).await?;
+    let palette = crate::environments::palette::for_project(&s.db, id).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let room = s.rooms.get(id).await?;
+    let result = room
+        .with_doc(|doc| crate::canvas_edit::add_objective(doc, p.beta_bounded, &palette, &b.objective))
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(result))
 }
 
 /// Ce que fait le bot, pour le chat de la vue caméra.

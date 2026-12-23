@@ -1,4 +1,4 @@
-import type { ZoneActivity } from "./zones";
+import { quotaPatch, zoneQuota, type ZoneActivity } from "./zones";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDownIcon, PlayIcon, RotateCcwIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -434,6 +434,16 @@ export function ZoneInspector({
   const { members, state, last, running } = activity;
   const count = members.length;
   const patch = (change: Partial<Zone>) => cd.patchZone(zone.id, change);
+  // Zone d'objectif (Condition « input.… < N ») : le compteur change N dans la règle et les libellés.
+  const quota = zoneQuota(zone, members);
+  const setQuota = (value: number) => {
+    if (!quota) return;
+    const change = quotaPatch(zone, quota, value);
+    cd.transact(() => {
+      cd.patchCard(quota.card.id, change.card);
+      patch(change.zone);
+    });
+  };
   const kind = (c: CardInstance) => catalog.cards.find((k) => k.id === c.kind);
   const triggers = [...cd.cards.values()].filter((c) => kind(c)?.family === "trigger");
   const starts = triggers.filter((c) => c.zoneId === zone.id);
@@ -454,6 +464,23 @@ export function ZoneInspector({
       <p className="text-xs text-muted-foreground">
         {count} carte{count > 1 ? "s" : ""}
       </p>
+      {quota && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="grid gap-0.5">
+            <span className="font-medium">Quota de l'objectif</span>
+            <span className="text-xs text-muted-foreground">Le bot agit tant qu'il en a moins.</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button size="icon" variant="outline" className="size-7" aria-label="Diminuer le quota" disabled={quota.value <= 1} onClick={() => setQuota(quota.value - 1)}>
+              −
+            </Button>
+            <span className="min-w-8 text-center font-semibold tabular-nums">{quota.value}</span>
+            <Button size="icon" variant="outline" className="size-7" aria-label="Augmenter le quota" onClick={() => setQuota(quota.value + 1)}>
+              +
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
         <div className="grid gap-0.5">
           <span className="font-medium">Zone active</span>

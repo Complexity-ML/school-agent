@@ -8,6 +8,7 @@ pub mod bounds;
 pub mod canvas;
 pub mod catalog;
 pub mod cost;
+pub mod objectives;
 pub mod plan;
 pub mod wires;
 

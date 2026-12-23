@@ -392,6 +392,132 @@ pub fn append_chain(doc: &Doc, beta: bool, palette: &Value, theme: &str, cards: 
     Ok(result)
 }
 
+/// Pose un objectif Minecraft prédéfini (school_agent_core::objectives) dans sa propre zone, sous
+/// le canevas : une Condition « pas encore atteint ? » puis ses actions. Il se branche à la suite
+/// du dernier objectif (la zone la plus basse : sortie « non » de sa Condition et fin de ses
+/// actions). Sans déclencheur sur le canevas, une zone « Cycle » est d'abord créée : Horaire chaque
+/// minute puis Observer, pour un plan qui tourne sans fin.
+pub fn add_objective(doc: &Doc, beta: bool, palette: &Value, objective: &str) -> Result<Value, String> {
+    let o = school_agent_core::objectives::find(objective).ok_or("Objectif inconnu")?;
+    let [cards, zones, wires] = &read(doc);
+    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+    let new_id = |prefix: &str| format!("{prefix}{}", uuid::Uuid::new_v4().simple());
+    let label = |kind: &str| school_agent_core::catalog::find(kind).map(|k| k.label).ok_or("Type de carte inconnu");
+    let mut changes = Vec::new();
+    let mut add = |collection, id: &str, fields: BTreeMap<String, Value>| changes.push(Change { collection, action: Action::Add, id: id.to_string(), fields });
+    let wire = |from: &(String, String), to: &str| -> (String, BTreeMap<String, Value>) {
+        (new_id("w"), BTreeMap::from([("source".into(), json!(from.0)), ("sourcePort".into(), json!(from.1)), ("target".into(), json!(to)), ("targetPort".into(), json!("in"))]))
+    };
+    let bottom = zones
+        .values()
+        .map(|z| num(z, "y") + num(z, "height"))
+        .chain(cards.values().map(|c| num(c, "y") + 110.0))
+        .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
+    let mut y = bottom.map_or(0.0, |b| b + 80.0 + HEADER);
+
+    // Sorties à relier au nouvel objectif.
+    let has_trigger = cards.values().any(|c| school_agent_core::catalog::find(c["kind"].as_str().unwrap_or("")).is_some_and(|k| k.family == school_agent_core::CardFamily::Trigger));
+    let previous: Vec<(String, String)> = if !has_trigger {
+        let (zone, tick, look) = (new_id("z"), new_id("c"), new_id("c"));
+        add(Collection::Zones, &zone, BTreeMap::from([
+            ("label".into(), json!("Cycle : chaque minute")), ("color".into(), json!(THEME_COLORS[5])),
+            ("x".into(), json!(-PAD)), ("y".into(), json!(y - HEADER)), ("width".into(), json!(STEP + CARD_W + 2.0 * PAD)), ("height".into(), json!(ZONE_H)),
+        ]));
+        add(Collection::Cards, &tick, BTreeMap::from([
+            ("kind".into(), json!("schedule")), ("label".into(), json!(label("schedule")?)), ("x".into(), json!(0.0)), ("y".into(), json!(y)), ("zoneId".into(), json!(zone)),
+            ("config".into(), json!({ "frequence": "minutes", "minutes": 1, "fuseau": "Europe/Paris" })),
+        ]));
+        add(Collection::Cards, &look, BTreeMap::from([
+            ("kind".into(), json!("mc_look_around")), ("label".into(), json!(label("mc_look_around")?)), ("x".into(), json!(STEP)), ("y".into(), json!(y)), ("zoneId".into(), json!(zone)),
+        ]));
+        let (id, fields) = wire(&(tick, "out".into()), &look);
+        add(Collection::Wires, &id, fields);
+        y += ZONE_H + 80.0;
+        vec![(look, "out".into())]
+    } else {
+        // Dernier objectif : la zone la plus basse ; ses sorties sans fil.
+        let last = zones.values().max_by(|a, b| num(a, "y").total_cmp(&num(b, "y")));
+        let wired: HashSet<(&str, &str)> = wires.values().filter_map(|w| Some((w["source"].as_str()?, w["sourcePort"].as_str()?))).collect();
+        let mut open = Vec::new();
+        for c in cards.values().filter(|c| last.is_some_and(|z| c["zoneId"] == z["id"])) {
+            let (id, kind) = (c["id"].as_str().unwrap_or(""), c["kind"].as_str().unwrap_or(""));
+            for port in school_agent_core::catalog::find(kind).map(|k| k.outputs).unwrap_or_default() {
+                if !wired.contains(&(id, port.id.as_str())) && !(kind == "condition" && port.id == "yes") {
+                    open.push((id.to_string(), port.id.clone()));
+                }
+            }
+        }
+        open
+    };
+
+    let zone = new_id("z");
+    let width = STEP * o.steps.len() as f64 + CARD_W + 2.0 * PAD;
+    add(Collection::Zones, &zone, BTreeMap::from([
+        ("label".into(), json!(o.label)), ("color".into(), json!(THEME_COLORS[zones.len() % THEME_COLORS.len()])),
+        ("x".into(), json!(-PAD)), ("y".into(), json!(y - HEADER)), ("width".into(), json!(width)), ("height".into(), json!(ZONE_H)),
+    ]));
+    let cond = new_id("c");
+    add(Collection::Cards, &cond, BTreeMap::from([
+        ("kind".into(), json!("condition")), ("label".into(), json!(o.label)), ("x".into(), json!(0.0)), ("y".into(), json!(y)), ("zoneId".into(), json!(zone)),
+        ("config".into(), json!({ "rule": o.rule })),
+    ]));
+    for from in &previous {
+        let (id, fields) = wire(from, &cond);
+        add(Collection::Wires, &id, fields);
+    }
+    let mut last = (cond.clone(), "yes".to_string());
+    for (i, (kind, config)) in o.steps.iter().enumerate() {
+        let card = new_id("c");
+        add(Collection::Cards, &card, BTreeMap::from([
+            ("kind".into(), json!(kind)), ("label".into(), json!(label(kind)?)), ("x".into(), json!(STEP * (i + 1) as f64)), ("y".into(), json!(y)),
+            ("zoneId".into(), json!(zone)), ("config".into(), config.clone()),
+        ]));
+        let (id, fields) = wire(&last, &card);
+        add(Collection::Wires, &id, fields);
+        last = (card, "out".into());
+    }
+    let mut result = apply(doc, Edit { project_id: String::new(), revision: revision(doc), dry_run: false, changes }, beta, false, palette)?;
+    result["zone"] = json!(zone);
+    Ok(result)
+}
+
+#[cfg(test)]
+mod objective_tests {
+    use super::*;
+
+    fn palette() -> Value {
+        json!({ "sources": [], "builtins": crate::environments::palette::builtins(false) })
+    }
+
+    #[test]
+    fn the_first_objective_brings_its_cycle_and_the_next_ones_follow() {
+        let doc = Doc::new();
+        add_objective(&doc, false, &palette(), "wood").unwrap();
+        let [cards, zones, wires] = read(&doc);
+        assert_eq!(zones.len(), 2, "cycle + objectif");
+        assert!(cards.values().any(|c| c["kind"] == "schedule" && c["config"]["frequence"] == "minutes"));
+        let cond = cards.values().find(|c| c["kind"] == "condition").unwrap();
+        assert_eq!(cond["config"]["rule"], "input.inventory.oak_log < 8");
+        let look = cards.values().find(|c| c["kind"] == "mc_look_around").unwrap();
+        assert!(wires.values().any(|w| w["source"] == look["id"] && w["target"] == cond["id"]));
+
+        add_objective(&doc, false, &palette(), "planks").unwrap();
+        let [cards, zones, wires] = read(&doc);
+        assert_eq!(zones.len(), 3);
+        let planks = cards.values().find(|c| c["config"]["rule"] == "input.inventory.oak_planks < 8").unwrap();
+        let dig = cards.values().find(|c| c["kind"] == "mc_dig_block").unwrap();
+        let into = |source: &Value, port: &str| wires.values().any(|w| w["source"] == source["id"] && w["sourcePort"] == port && w["target"] == planks["id"]);
+        assert!(into(cond, "no"), "objectif atteint : on passe au suivant");
+        assert!(into(dig, "out"), "objectif rempli : on passe au suivant");
+        assert_eq!(cards.values().filter(|c| c["kind"] == "schedule").count(), 1, "un seul cycle");
+    }
+
+    #[test]
+    fn unknown_objectives_are_refused() {
+        assert!(add_objective(&Doc::new(), false, &palette(), "diamond_armor").is_err());
+    }
+}
+
 #[cfg(test)]
 mod chain_tests {
     use super::*;

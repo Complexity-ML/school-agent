@@ -14,7 +14,7 @@ import {
   type Node,
   type NodeChangeset,
 } from "@xyflow/react";
-import { ArrowLeftIcon, LayoutGridIcon, PlayIcon, PlusIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { ArrowLeftIcon, FlagIcon, LayoutGridIcon, PlayIcon, PlusIcon, ServerIcon, SquareIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -645,6 +645,31 @@ function Canvas({
                     </Button>)}
                   {source.cards.length>100 && <div className="p-2 text-xs text-muted-foreground">100 résultats maximum. Affinez la recherche.</div>}
                 </div>)}
+                {!readonly && catalog.objectives.some((o) => matches(o.label)) && (
+                  <div className="mb-2">
+                    <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase" style={{ color: FAMILY_COLOR.minecraft }}>
+                      Objectifs
+                    </div>
+                    <p className="px-2 pb-1 text-[11px] text-muted-foreground">Une zone toute faite, à la suite du dernier objectif. Le premier ajoute un cycle chaque minute.</p>
+                    {catalog.objectives
+                      .filter((o) => matches(o.label))
+                      .map((o) => (
+                        <Button
+                          key={o.id}
+                          variant="ghost"
+                          size="sm"
+                          className="w-full justify-start font-normal"
+                          title={`${o.description} Règle : ${o.rule}`}
+                          onClick={() => api.addObjective(project.id, o.id).then(() => toast.success(`Objectif « ${o.label} » ajouté`), fail)}
+                        >
+                          <span className="card-icon" style={{ background: FAMILY_COLOR.minecraft }}>
+                            <FlagIcon size={12} color="#fff" />
+                          </span>
+                          <span className="truncate">{o.label}</span>
+                        </Button>
+                      ))}
+                  </div>
+                )}
                 {catalog.families
                   .filter(f=>available.some(c=>c.family===f.id))
                   .map((f) => (

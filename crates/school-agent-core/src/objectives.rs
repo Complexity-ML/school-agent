@@ -1,0 +1,72 @@
+//! Objectifs Minecraft prédéfinis : une zone toute faite que l'élève pose depuis la palette.
+//! Chaque objectif est une Condition « pas encore atteint ? » sur l'état du bot, puis ses actions.
+//! Enchaînés sous un Horaire, ils forment un plan de survie qui ne refait que ce qui manque,
+//! sans modèle (0 token).
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Objective {
+    pub id: &'static str,
+    /// Libellé de la zone.
+    pub label: &'static str,
+    pub description: &'static str,
+    /// Règle de la carte Condition : vraie tant que l'objectif n'est pas atteint.
+    pub rule: &'static str,
+    /// Cartes jouées quand la règle est vraie : (type de carte, réglages).
+    pub steps: Vec<(&'static str, Value)>,
+}
+
+fn objective(id: &'static str, label: &'static str, description: &'static str, rule: &'static str, steps: Vec<(&'static str, Value)>) -> Objective {
+    Objective { id, label, description, rule, steps }
+}
+
+/// Dans l'ordre d'une partie : chaque objectif prépare les suivants.
+pub fn objectives() -> Vec<Objective> {
+    vec![
+        objective("eat", "Santé : manger si j'ai faim", "Le bot mange quand sa faim descend sous 14.", "input.food < 14", vec![("mc_eat", json!({}))]),
+        objective("wood", "Bois : 8 bûches", "Le bot coupe du chêne tant qu'il a moins de 8 bûches.", "input.inventory.oak_log < 8",
+            vec![("mc_dig_block", json!({ "block": "oak_log", "count": 4 }))]),
+        objective("planks", "Planches : 8", "Le bot fabrique des planches tant qu'il en a moins de 8.", "input.inventory.oak_planks < 8",
+            vec![("mc_craft_item", json!({ "item": "oak_planks", "count": 8 }))]),
+        objective("sticks", "Bâtons : 4", "Le bot fabrique des bâtons tant qu'il en a moins de 4.", "input.inventory.stick < 4",
+            vec![("mc_craft_item", json!({ "item": "stick", "count": 4 }))]),
+        objective("wooden_pickaxe", "Outil : pioche en bois", "Le bot fabrique une pioche en bois s'il n'en a pas.", "input.inventory.wooden_pickaxe < 1",
+            vec![("mc_craft_item", json!({ "item": "wooden_pickaxe" }))]),
+        objective("stone", "Pierre : 8", "Le bot mine de la pierre tant qu'il a moins de 8 pierres taillées.", "input.inventory.cobblestone < 8",
+            vec![("mc_dig_block", json!({ "block": "stone", "count": 4 }))]),
+        objective("stone_sword", "Arme : épée en pierre", "Le bot fabrique une épée en pierre s'il n'en a pas.", "input.inventory.stone_sword < 1",
+            vec![("mc_craft_item", json!({ "item": "stone_sword" }))]),
+        objective("stone_pickaxe", "Outil : pioche en pierre", "Le bot fabrique une pioche en pierre s'il n'en a pas.", "input.inventory.stone_pickaxe < 1",
+            vec![("mc_craft_item", json!({ "item": "stone_pickaxe" }))]),
+        objective("furnace", "Four", "Le bot fabrique un four s'il n'en a pas.", "input.inventory.furnace < 1",
+            vec![("mc_craft_item", json!({ "item": "furnace" }))]),
+    ]
+}
+
+pub fn find(id: &str) -> Option<Objective> {
+    objectives().into_iter().find(|o| o.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_step_is_a_minecraft_card_with_its_fields() {
+        for o in objectives() {
+            assert!(!o.steps.is_empty(), "{} sans action", o.id);
+            assert!(o.rule.starts_with("input."), "{} : règle sur l'état du bot", o.id);
+            for (kind, config) in &o.steps {
+                let card = crate::catalog::find(kind).unwrap_or_else(|| panic!("{} : carte {kind} inconnue", o.id));
+                for key in config.as_object().unwrap().keys() {
+                    assert!(card.config.iter().any(|f| f.key == *key), "{} : {kind} n'a pas de champ {key}", o.id);
+                }
+            }
+        }
+        let ids: std::collections::HashSet<_> = objectives().iter().map(|o| o.id).collect();
+        assert_eq!(ids.len(), objectives().len(), "identifiants uniques");
+    }
+}

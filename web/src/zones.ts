@@ -43,3 +43,25 @@ export function groupColumns(cards: CardInstance[], family: (kind:string)=>strin
   }
   return groups;
 }
+
+// Quota d'une zone d'objectif : la première Condition « input.… < N » de la zone (ex. bûches < 8).
+// Le compteur de la zone change N dans la règle, et dans les libellés qui le citent.
+const QUOTA = /^\s*(input\.[\w.]+)\s*<\s*(\d+)\s*$/;
+export function zoneQuota(zone: Zone, cards: CardInstance[]) {
+  for (const card of cards) {
+    if (card.zoneId !== zone.id || card.kind !== "condition") continue;
+    const m = String(card.config?.rule ?? "").match(QUOTA);
+    if (m) return { card, path: m[1], value: Number(m[2]) };
+  }
+  return undefined;
+}
+
+/** Nouvelles valeurs pour passer le quota à `value` : règle de la Condition et libellés. */
+export function quotaPatch(zone: Zone, quota: NonNullable<ReturnType<typeof zoneQuota>>, value: number) {
+  const n = Math.max(1, Math.min(999, Math.round(value)));
+  const swap = (text: string) => text.replace(new RegExp(`\\b${quota.value}\\b`), String(n));
+  return {
+    card: { label: swap(quota.card.label), config: { ...quota.card.config, rule: `${quota.path} < ${n}` } },
+    zone: { label: swap(zone.label) },
+  };
+}
